@@ -49,20 +49,17 @@ TEST_FW=""
 echo "TEST_FW: ${TEST_FW:-unknown}"
 ```
 
-### Generate the shared diff/risk manifest (Phase 0 telemetry)
+### Shared diff/risk manifest (Phase 0)
 
 ```bash
 ~/.claude/skills/gstack/bin/gstack-diff-manifest <base> 2>/dev/null || true
 date -u +%Y-%m-%dT%H:%M:%SZ
 ```
 
-Note the printed `RUN_ID`, `MANIFEST_PATH`, `MANIFEST_WTREE`, and `DOC_FP`
-values plus the timestamp — carry all of them as LITERALS into the gate-log
-calls below (and, in /ship, into Step 18's doc fingerprint check). If a
-manifest was already generated earlier in THIS skill run (e.g. a fix cycle),
-pass its RUN_ID as the second argument — `gstack-diff-manifest <base>
-<run_id>` — so one skill run keeps ONE run id across cycles. The manifest is
-an INDEX for the subagents; it never replaces the raw diff.
+Carry the printed `RUN_ID`, `MANIFEST_PATH`, `MANIFEST_WTREE`, `DOC_FP`
+and the timestamp as LITERALS into the gate-log calls below (and Step 18). On
+a fix cycle, pass the earlier RUN_ID as arg 2 — one skill run, ONE run id.
+The manifest is an INDEX for the subagents; it never replaces the raw diff.
 
 ### Read specialist hit rates (adaptive gating)
 
@@ -294,18 +291,16 @@ sources and counting overlapping savings once. Keep actual specialist stats;
 core-only advice must not create a specialist dispatch or finding.
 Normal AUTO-FIX/ASK rules apply, with advice ASK-only. Missing coverage still blocks
 completion. Advice never permits edits while readers are active or replaces a required review.
-**Persist per-gate telemetry (Phase 0; one line per dispatched gate):**
-For EACH dispatched specialist (including the cross-cutting reviewer),
-append one gate record, substituting every {placeholder} with the literal
-values you carried from the manifest step and this merge:
+**Persist per-gate telemetry (Phase 0):** append one gate record per dispatched
+specialist (including the cross-cutting reviewer). Substitute the literal values:
 
 ```bash
-~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"review","gate":"specialist:{name}","trigger":"{exact reason: always-on | SCOPE_AUTH=true | SCOPE_BACKEND=true&DIFF_LINES>100 | DIFF_LINES={N}>200 | user-flag:--{name}}","commit":"{short reviewed SHA}","started_at":"{batch launch timestamp}","ended_at":"{this gate's completion timestamp, or the merge timestamp if not individually observable}","model":"claude-subagent","effort":null,"tokens":{"total":{subagent tokens if reported, else null},"source":{"task-notification" or null}},"verdict":"{clean|issues_found|error}","findings":{"critical":{N},"informational":{N}},"fix_cycle":{0-based fix-cycle index; 0 on the first pass},"rerun_cause":{null on the first pass, "fix-loop" on re-dispatch},"diff_scope":"full","critical_path":true,"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
+~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"review","gate":"specialist:{name}","trigger":"{exact reason, e.g. always-on | SCOPE_AUTH=true | DIFF_LINES={N}>200 | user-flag:--{name}}","commit":"{short SHA}","started_at":"{batch launch ts}","ended_at":"{completion ts, or merge ts}","model":"claude-subagent","effort":null,"tokens":{"total":{N or null},"source":{"task-notification" or null}},"verdict":"{clean|issues_found|error}","findings":{"critical":{N},"informational":{N}},"fix_cycle":{N, 0-based},"rerun_cause":{null|"fix-loop"},"diff_scope":"full","critical_path":true,"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
 ```
 
 Telemetry is best-effort and additive: a failed gate-log call never blocks or
-changes the review. It also replaces nothing — the aggregate `specialists`
-object above still goes into the reviews.jsonl row exactly as before.
+changes the review, and the aggregate `specialists` object above still goes
+into the reviews.jsonl row exactly as before.
 
 ---
 
