@@ -49,6 +49,21 @@ TEST_FW=""
 echo "TEST_FW: ${TEST_FW:-unknown}"
 ```
 
+### Generate the shared diff/risk manifest (Phase 0 telemetry)
+
+```bash
+~/.claude/skills/gstack/bin/gstack-diff-manifest <base> 2>/dev/null || true
+date -u +%Y-%m-%dT%H:%M:%SZ
+```
+
+Note the printed `RUN_ID`, `MANIFEST_PATH`, `MANIFEST_WTREE`, and `DOC_FP`
+values plus the timestamp — carry all of them as LITERALS into the gate-log
+calls below (and, in /ship, into Step 18's doc fingerprint check). If a
+manifest was already generated earlier in THIS skill run (e.g. a fix cycle),
+pass its RUN_ID as the second argument — `gstack-diff-manifest <base>
+<run_id>` — so one skill run keeps ONE run id across cycles. The manifest is
+an INDEX for the subagents; it never replaces the raw diff.
+
 ### Read specialist hit rates (adaptive gating)
 
 ```bash
@@ -121,7 +136,7 @@ Every other specialist, including Testing, reads the full diff with fixtures.
 
 5. Instructions:
 
-"You are a specialist code reviewer. Read the checklist at {checklist path}, then run
+"You are a specialist code reviewer. A precomputed diff/risk manifest is at {MANIFEST_PATH}; read it FIRST as an index (it never replaces the diff). Read the checklist at {checklist path}, then run
 `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD) && git diff "$DIFF_BASE"` to get the full diff. Apply the checklist against the diff.
 
 `NO FINDINGS` alone is the expected, complete result for a clean diff; never invent an item. Otherwise output one JSON object per finding per line, 400 words at most:
@@ -279,6 +294,18 @@ sources and counting overlapping savings once. Keep actual specialist stats;
 core-only advice must not create a specialist dispatch or finding.
 Normal AUTO-FIX/ASK rules apply, with advice ASK-only. Missing coverage still blocks
 completion. Advice never permits edits while readers are active or replaces a required review.
+**Persist per-gate telemetry (Phase 0; one line per dispatched gate):**
+For EACH dispatched specialist (including the cross-cutting reviewer),
+append one gate record, substituting every {placeholder} with the literal
+values you carried from the manifest step and this merge:
+
+```bash
+~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"review","gate":"specialist:{name}","trigger":"{exact reason: always-on | SCOPE_AUTH=true | SCOPE_BACKEND=true&DIFF_LINES>100 | DIFF_LINES={N}>200 | user-flag:--{name}}","commit":"{short reviewed SHA}","started_at":"{batch launch timestamp}","ended_at":"{this gate's completion timestamp, or the merge timestamp if not individually observable}","model":"claude-subagent","effort":null,"tokens":{"total":{subagent tokens if reported, else null},"source":{"task-notification" or null}},"verdict":"{clean|issues_found|error}","findings":{"critical":{N},"informational":{N}},"fix_cycle":{0-based fix-cycle index; 0 on the first pass},"rerun_cause":{null on the first pass, "fix-loop" on re-dispatch},"diff_scope":"full","critical_path":true,"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
+```
+
+Telemetry is best-effort and additive: a failed gate-log call never blocks or
+changes the review. It also replaces nothing — the aggregate `specialists`
+object above still goes into the reviews.jsonl row exactly as before.
 
 ---
 
@@ -303,6 +330,8 @@ don't cover."
 Tag cross-cutting findings `"specialist":"cross-cutting"`.
 Add them to the original specialist outputs and rerun stages 1–8 of Step 4.6
 before Step 5 Fix-First; do not boost or count the earlier findings twice.
+
+Log its gate record with `"gate":"cross-cutting"` and the activation reason.
 
 If the cross-cutting subagent returns NO FINDINGS, note: "Cross-cutting defensive review: no additional issues found."
 If the cross-cutting subagent fails or times out, confirm it stopped and record its review as incomplete, just as for other specialists. Continue independent Step 4.7 QA and Step 4.8 edge-case audit; Step 5.8 cannot certify missing dispatched coverage as completed or clean.

@@ -47,6 +47,21 @@ TEST_FW=""
 echo "TEST_FW: \${TEST_FW:-unknown}"
 \`\`\`
 
+### Generate the shared diff/risk manifest (Phase 0 telemetry)
+
+\`\`\`bash
+${ctx.paths.binDir}/gstack-diff-manifest <base> 2>/dev/null || true
+date -u +%Y-%m-%dT%H:%M:%SZ
+\`\`\`
+
+Note the printed \`RUN_ID\`, \`MANIFEST_PATH\`, \`MANIFEST_WTREE\`, and \`DOC_FP\`
+values plus the timestamp — carry all of them as LITERALS into the gate-log
+calls below (and, in /ship, into Step 18's doc fingerprint check). If a
+manifest was already generated earlier in THIS skill run (e.g. a fix cycle),
+pass its RUN_ID as the second argument — \`gstack-diff-manifest <base>
+<run_id>\` — so one skill run keeps ONE run id across cycles. The manifest is
+an INDEX for the subagents; it never replaces the raw diff.
+
 ### Read specialist hit rates (adaptive gating)
 
 \`\`\`bash
@@ -159,7 +174,7 @@ Every other specialist, including Testing, reads the full diff with fixtures.${c
 
 5. Instructions:
 
-"You are a specialist code reviewer. Read the checklist at {checklist path}, then run
+"You are a specialist code reviewer. A precomputed diff/risk manifest is at {MANIFEST_PATH}; read it FIRST as an index (it never replaces the diff). Read the checklist at {checklist path}, then run
 \`${diffBase(ctx)} && git diff "$DIFF_BASE"${ctx.skillName === 'ship' ? ' <exclude>' : ''}\` to get the ${ctx.skillName === 'ship' ? 'diff (`<diff-base>`: write the sha in before dispatch, the merge base on pass 1 and `RANGE_BASE` from pass 2 on; never a shell variable; `<exclude>`: everything after `<diff-base>` on this reviewer\'s `DIFF_CMD:` line, verbatim; empty on `DIFF_EXCLUDE: none`)' : 'full diff'}. Apply the checklist against the diff.
 
 \`NO FINDINGS\` alone is the expected, complete result for a clean diff; never invent an item. Otherwise output one JSON object per finding per line, 400 words at most:
@@ -185,11 +200,22 @@ Past learnings: {learnings or 'none'}"
 - Use \`subagent_type: "general-purpose"\`
 - Pass ${FOREGROUND_IF_AVAILABLE} on every specialist Agent call — background is the default since ${CC_BACKGROUND_DEFAULT_SINCE}; omitting an available flag is not foreground. ${BACKGROUND_RECOVERY}
 
-**Wait for readers before editing:**
+${WAIT_FOR_READERS}${ctx.skillName === 'ship' ? `
+**Early Red Team (large diffs):** If DIFF_LINES > 200, the Red Team trigger is
+ALREADY known — include the Red Team subagent in this SAME parallel dispatch
+message instead of waiting for the specialists to finish (measured: it
+previously launched strictly after the last specialist in 12/14 runs, adding
+its whole p50 7.5 min to the critical path). Build its prompt per the "Red
+Team dispatch" section below, EARLY path. Do not dispatch it again later; the
+late path exists only for the specialist-CRITICAL trigger when no early
+dispatch happened. This changes WHEN Red Team runs on the >200 path, never
+WHETHER — the activation condition is unchanged.` : ''}`;
+}
+
+const WAIT_FOR_READERS = `**Wait for readers before editing:**
 - Confirm that each task has finished or is stopped. A timeout alone does not prove termination. If a reader or writer is still active, wait; if its state is unknown, inspect its task/process status. If you cannot confirm it stopped, use the parent's Fix-First stop path without edits.
 - A failed task may be stopped without having completed its review. Record the failure and retain usable partial findings.
 - Continue independent evidence collection after a terminal failure. Missing dispatched coverage remains incomplete, never completed or clean; successful peers cannot replace it.`;
-}
 
 function generateFindingsMerge(ctx: TemplateContext): string {
   const isShip = ctx.skillName === 'ship';
@@ -326,7 +352,19 @@ Consolidate equivalent shared-code advice under the core proposal, retaining all
 sources and counting overlapping savings once. Keep actual specialist stats;
 core-only advice must not create a specialist dispatch or finding.
 Normal AUTO-FIX/ASK rules apply, with advice ASK-only. Missing coverage still blocks
-completion. Advice never permits edits while readers are active or replaces a required review.`;
+completion. Advice never permits edits while readers are active or replaces a required review.
+**Persist per-gate telemetry (Phase 0; one line per dispatched gate):**
+For EACH dispatched specialist (including the ${isShip ? 'Red Team' : 'cross-cutting reviewer'}),
+append one gate record, substituting every {placeholder} with the literal
+values you carried from the manifest step and this merge:
+
+\`\`\`bash
+${ctx.paths.binDir}/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"${ctx.skillName}","gate":"specialist:{name}","trigger":"{exact reason: always-on | SCOPE_AUTH=true | SCOPE_BACKEND=true&DIFF_LINES>100 | DIFF_LINES={N}>200 | user-flag:--{name}}","commit":"{short reviewed SHA}","started_at":"{batch launch timestamp}","ended_at":"{this gate's completion timestamp, or the merge timestamp if not individually observable}","model":"claude-subagent","effort":null,"tokens":{"total":{subagent tokens if reported, else null},"source":{"task-notification" or null}},"verdict":"{clean|issues_found|error}","findings":{"critical":{N},"informational":{N}},"fix_cycle":{0-based fix-cycle index; 0 on the first pass},"rerun_cause":{null on the first pass, "fix-loop" on re-dispatch},"diff_scope":"full","critical_path":true,"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
+\`\`\`
+
+Telemetry is best-effort and additive: a failed gate-log call never blocks or
+changes the review. It also replaces nothing — the aggregate \`specialists\`
+object above still goes into the reviews.jsonl row exactly as before.`;
 }
 
 function generateRedTeam(ctx: TemplateContext): string {
@@ -337,7 +375,22 @@ function generateRedTeam(ctx: TemplateContext): string {
 
 **Activation:** Only if ${isShip ? 'DIFF_LINES > 200' : 'DIFF_LINES > 200 (and not in single-pass inline mode)'} OR any specialist produced a CRITICAL finding.
 
-If activated, dispatch one more subagent via the Agent tool (pass ${FOREGROUND_IF_AVAILABLE} — foreground; subagents default to background since ${CC_BACKGROUND_DEFAULT_SINCE}; ${BACKGROUND_RECOVERY})
+${isShip ? `**EARLY path (DIFF_LINES > 200):** the trigger was knowable before the
+specialists ran, so the Red Team subagent was already launched in the SAME
+parallel dispatch message as the specialists (see "Early Red Team" above). Do
+not dispatch again. Its prompt receives the red-team checklist from
+\`${ctx.paths.skillRoot}/review/specialists/cross-cutting.md\`, the manifest path,
+and the git diff command — but NOT merged specialist findings (they do not
+exist yet). Early prompt, after the defensive framing and fixture handling from item 4 of the specialist dispatch: "You are an independent cross-cutting defensive code reviewer. N specialists are
+reviewing this diff CONCURRENTLY — you will not see their findings, and your
+job is NOT to repeat their checklists. A diff/risk manifest is at
+{MANIFEST_PATH}; read it first as an index, then run
+\`${diffBase(ctx)} && git diff "$DIFF_BASE"\`.
+Hunt for cross-cutting concerns, integration boundary issues, and failure
+modes that specialist checklists don't cover. Output findings as JSON objects
+(same schema as the specialists)."
+
+` : ''}${isShip ? 'If the early dispatch did not run and any specialist produced a CRITICAL finding, dispatch' : 'If activated, dispatch'} one more subagent via the Agent tool (pass ${FOREGROUND_IF_AVAILABLE} — foreground; subagents default to background since ${CC_BACKGROUND_DEFAULT_SINCE}; ${BACKGROUND_RECOVERY})
 
 The ${isShip ? 'Red Team' : 'cross-cutting defensive'} subagent receives:
 1. The ${isShip ? 'red-team' : 'cross-cutting'} checklist path \`${ctx.paths.skillRoot}/review/specialists/cross-cutting.md\` (it reads the file)
@@ -354,6 +407,8 @@ don't cover."
 Tag ${isShip ? 'Red Team' : 'cross-cutting'} findings \`"specialist":"${isShip ? 'red-team' : 'cross-cutting'}"\`.
 Add them to the original specialist outputs and rerun stages 1–8 of Step ${stepMerge}
 before ${fixFirstRef}; do not boost or count the earlier findings twice.
+
+Log its gate record with \`"gate":"${isShip ? 'red-team' : 'cross-cutting'}"\` and the activation reason.
 
 If the ${isShip ? 'Red Team' : 'cross-cutting subagent'} returns NO FINDINGS, note: "${isShip ? 'Red Team' : 'Cross-cutting defensive'} review: no additional issues found."
 If the ${isShip ? 'Red Team' : 'cross-cutting subagent'} fails or times out, confirm it stopped and record its review as incomplete, just as for other specialists. ${isShip ? "Return to the parent's Exploratory QA step, then dedup and persistence; Step 9.4 cannot certify missing dispatched coverage as completed or clean." : 'Continue independent Step 4.7 QA and Step 4.8 edge-case audit; Step 5.8 cannot certify missing dispatched coverage as completed or clean.'}`;
