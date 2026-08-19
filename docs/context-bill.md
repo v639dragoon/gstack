@@ -13,8 +13,8 @@ Generated deterministically by `bun --no-env-file --config=/dev/null bin/gstack-
 | Pack | Skills | Passive frontmatter | Invoked body sum | Median invoked body | Heaviest invoked body | Full run sum | Heaviest full run |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **Core (`core`)** | 10 | 8.6 KB (~2,202 tok) | 89.1 KB (~21,859 tok) | ~2,732 tok | ~2,756 tok (`/autoplan`) | 1.2 MB (~311,887 tok) | ~93,287 tok (`/gstack-ship` (`ship`)) |
-| **Opt-in (`opt-in`)** | 55 | 26.1 KB (~6,695 tok) | 1.1 MB (~281,023 tok) | ~4,421 tok | ~18,784 tok (`/design-review`) | 1.7 MB (~443,677 tok) | ~30,422 tok (`/plan-devex-review`) |
-| **Total shipped top-level catalog** | 65 | 34.7 KB (~8,897 tok) | 1.2 MB (~302,882 tok) | ~3,600 tok | ~18,784 tok (`/design-review`) | 2.9 MB (~755,564 tok) | ~93,287 tok (`/gstack-ship` (`ship`)) |
+| **Opt-in (`opt-in`)** | 55 | 26.1 KB (~6,695 tok) | 1.1 MB (~281,023 tok) | ~4,421 tok | ~18,784 tok (`/design-review`) | 1.7 MB (~444,033 tok) | ~30,422 tok (`/plan-devex-review`) |
+| **Total shipped top-level catalog** | 65 | 34.7 KB (~8,897 tok) | 1.2 MB (~302,882 tok) | ~3,600 tok | ~18,784 tok (`/design-review`) | 2.9 MB (~755,920 tok) | ~93,287 tok (`/gstack-ship` (`ship`)) |
 
 Default `./setup` installs the Core pack (10 skills) plus always-enabled `/gstack-upgrade` (11 top-level skills; 54 opt-in skills omitted), cutting passive session-start frontmatter by ~6,624 tok (74%) vs all 65 shipped top-level skills (pack membership alone: 10 core vs 65 total is ~6,695 tok, 75%).
 
@@ -50,7 +50,7 @@ Ranked by full-run tokens descending: entry-file invoked body plus all remaining
 | 7 | `/plan-devex-review` | opt-in | 40.7 KB (~9,915 tok) | 78.1 KB (~20,507 tok) (3 files) | 118.8 KB (~30,422 tok) |
 | 8 | `/design-review` | opt-in | 77.1 KB (~18,784 tok) | 40.1 KB (~10,522 tok) (5 files) | 117.2 KB (~29,306 tok) |
 | 9 | `/plan-design-review` | opt-in | 48.8 KB (~11,899 tok) | 49.5 KB (~12,984 tok) (2 files) | 98.3 KB (~24,883 tok) |
-| 10 | `/land-and-deploy` | opt-in | 27.8 KB (~6,799 tok) | 61.8 KB (~16,219 tok) (4 files) | 89.6 KB (~23,018 tok) |
+| 10 | `/land-and-deploy` | opt-in | 27.8 KB (~6,799 tok) | 63.1 KB (~16,575 tok) (4 files) | 91.0 KB (~23,374 tok) |
 
 ## All shipped top-level skills
 
@@ -73,7 +73,7 @@ Sorted by invoked body tokens descending (tie-broken by invoked bytes descending
 | `/design-html` | opt-in | 449 B (~113 tok) | 30.1 KB (~7,343 tok); +1.4 KB preamble | 54.0 KB (~13,620 tok); +4 sections | ~73,430 tok | ~183,575 tok | pending counted run |
 | `/eval-plan` | opt-in | 487 B (~122 tok) | 30.0 KB (~7,333 tok); +1.4 KB preamble | 30.0 KB (~7,333 tok) | ~73,330 tok | ~183,325 tok | pending counted run |
 | `/browse` | opt-in | 411 B (~103 tok) | 28.8 KB (~7,010 tok) | 46.9 KB (~11,767 tok); +1 section | ~70,100 tok | ~175,250 tok | pending counted run |
-| `/land-and-deploy` | opt-in | 403 B (~101 tok) | 27.8 KB (~6,799 tok); +1.4 KB preamble | 89.6 KB (~23,018 tok); +4 sections | ~67,990 tok | ~169,975 tok | pending counted run |
+| `/land-and-deploy` | opt-in | 403 B (~101 tok) | 27.8 KB (~6,799 tok); +1.4 KB preamble | 91.0 KB (~23,374 tok); +4 sections | ~67,990 tok | ~169,975 tok | pending counted run |
 | `/canary` | opt-in | 368 B (~92 tok) | 27.0 KB (~6,590 tok); +1.4 KB preamble | 27.0 KB (~6,590 tok) | ~65,900 tok | ~164,750 tok | pending counted run |
 | `/captain` | opt-in | 513 B (~129 tok) | 26.7 KB (~6,512 tok); +1.4 KB preamble | 68.9 KB (~17,589 tok); +14 refs | ~65,120 tok | ~162,800 tok | pending counted run |
 | `/benchmark` | opt-in | 402 B (~101 tok) | 25.6 KB (~6,219 tok) | 29.2 KB (~7,179 tok); +1 section | ~62,190 tok | ~155,475 tok | pending counted run |
