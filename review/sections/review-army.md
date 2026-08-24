@@ -58,8 +58,8 @@ date -u +%Y-%m-%dT%H:%M:%SZ
 
 Carry the printed `RUN_ID`, `MANIFEST_PATH`, `MANIFEST_WTREE`, `DOC_FP`
 and the timestamp as LITERALS into the gate-log calls below (and Step 18). On
-a fix cycle, pass the earlier RUN_ID as arg 2 — one skill run, ONE run id.
-The manifest is an INDEX for the subagents; it never replaces the raw diff.
+a fix cycle pass the earlier RUN_ID as arg 2 — one run, ONE run id. The
+manifest is an INDEX; it never replaces the raw diff.
 
 ### Read specialist hit rates (adaptive gating)
 
@@ -292,15 +292,15 @@ core-only advice must not create a specialist dispatch or finding.
 Normal AUTO-FIX/ASK rules apply, with advice ASK-only. Missing coverage still blocks
 completion. Advice never permits edits while readers are active or replaces a required review.
 **Persist per-gate telemetry (Phase 0):** append one gate record per dispatched
-specialist (including the cross-cutting reviewer). Substitute the literal values:
+specialist (including the cross-cutting reviewer) using carried literals:
 
 ```bash
-~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"review","gate":"specialist:{name}","trigger":"{exact reason, e.g. always-on | SCOPE_AUTH=true | DIFF_LINES={N}>200 | user-flag:--{name}}","commit":"{short SHA}","started_at":"{batch launch ts}","ended_at":"{completion ts, or merge ts}","model":"claude-subagent","effort":null,"tokens":{"total":{N or null},"source":{"task-notification" or null}},"verdict":"{clean|issues_found|error}","findings":{"critical":{N},"informational":{N}},"fix_cycle":{N, 0-based},"rerun_cause":{null|"fix-loop"},"diff_scope":"full","critical_path":true,"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
+~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"review","gate":"specialist:{name}","trigger":"{always-on|SCOPE_AUTH=true|DIFF_LINES={N}>200|user-flag:--{name}}","started_at":"{batch launch ts}","ended_at":"{completion or merge ts}","model":"claude-subagent","effort":null,"tokens":{"total":{N|null},"source":{"task-notification"|null}},"verdict":"{clean|issues_found|error}","findings":{"critical":{N},"informational":{N}},"fix_cycle":{N 0-based},"rerun_cause":{null|"fix-loop"},"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
 ```
 
-Telemetry is best-effort and additive: a failed gate-log call never blocks or
-changes the review, and the aggregate `specialists` object above still goes
-into the reviews.jsonl row exactly as before.
+Telemetry is best-effort: a failed gate-log call never blocks or changes the
+review, and the aggregate `specialists` object still goes into reviews.jsonl
+unchanged.
 
 ---
 
