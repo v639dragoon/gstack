@@ -276,6 +276,15 @@ Substitute from earlier steps:
 
 The shell supplies the branch. Run it without confirmation.
 
+Finally print the review-budget report and, when outcome metadata is present,
+the outcome report. Both telemetry calls are best-effort:
+
+```bash
+~/.claude/skills/gstack/bin/gstack-review-budget report "$RUN_ID" || true
+eval "$(~/.claude/skills/gstack/bin/gstack-outcome show 2>/dev/null)"
+[ -n "$OUTCOME_ID" ] && ~/.claude/skills/gstack/bin/gstack-outcome-report "$OUTCOME_ID" || true
+```
+
 ---
 
 ## Step 21: Plan-tune discoverability nudge (first-successful-ship only)

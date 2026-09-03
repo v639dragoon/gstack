@@ -8,13 +8,9 @@
  * and factory also keep it in lazy section files; the codex host strips Review
  * Army entirely, so the codex golden is deliberately NOT a site here.
  *
- * What these pins protect, in both directions:
- *  - Ship launches the large-diff pass alongside its specialists. Upstream
- *    review keeps its narrower single-pass selector and later dispatch.
- *  - The late (specialist-CRITICAL) path still hands Red Team the merged
- *    findings — the input contract the early path deliberately lacks.
- *  - The dispatch keeps the any-specialist trigger and the shared upstream
- *    checklist keeps its certified text.
+ * These pins protect the governor contract: Red Team is a plan slot or one
+ * recorded specialist-critical escalation, never a line-count trigger, and
+ * every dispatch is budget-gated and packet-first.
  */
 import { describe, test, expect } from 'bun:test';
 import * as fs from 'fs';
@@ -28,43 +24,32 @@ const RENDERED_SITES = [
   '.factory/skills/gstack-ship/sections/review-army.md',
 ];
 
-const SHIP_ACTIVATION = 'Only if DIFF_LINES > 200 OR any specialist produced a CRITICAL finding.';
-const REVIEW_ACTIVATION = 'Only if DIFF_LINES > 200 (and not in single-pass inline mode) OR any specialist produced a CRITICAL finding.';
-
 describe('Red Team scheduling (Phase 0)', () => {
   for (const site of RENDERED_SITES) {
     const content = fs.readFileSync(path.join(ROOT, site), 'utf-8');
 
-    const isShip = site.includes('ship/');
-
-    test(`${site}: the activation condition survives verbatim`, () => {
-      expect(content).toContain(isShip ? SHIP_ACTIVATION : REVIEW_ACTIVATION);
+    test(`${site}: Red Team is plan-routed or a specialist-critical escalation`, () => {
+      expect(content).toContain('Red Team runs only when `red-team` occupies a plan slot');
+      expect(content).toContain('specialist-critical:<fingerprint>');
     });
 
-    if (isShip) {
-      test(`${site}: early path launches in the same parallel dispatch as the specialists`, () => {
-        expect(content).toMatch(/SAME parallel dispatch\s+message/);
-        expect(content).toContain('EARLY path (DIFF_LINES > 200)');
-      });
-    } else {
-      test(`${site}: cross-cutting review follows the specialist batch`, () => {
-        expect(content).toContain('dispatch it after the others return');
-        expect(content).not.toContain('EARLY path (DIFF_LINES > 200)');
-      });
-    }
-
-    test(`${site}: late path still receives the merged specialist findings`, () => {
-      expect(content).toContain('The merged specialist findings from Step');
-      expect(content).toContain('who found the following issues');
+    test(`${site}: LOC and Early Red Team routing are absent`, () => {
+      expect(content).not.toContain('DIFF_LINES > 200');
+      expect(content).not.toContain('Early Red Team');
     });
 
-    test(`${site}: per-gate telemetry and the manifest index are wired in`, () => {
+    test(`${site}: dispatch is budget-gated before the Agent call`, () => {
+      const gate = content.indexOf('gstack-review-budget dispatch "$RUN_ID" <gate>');
+      const agent = content.indexOf('Every allowed Agent');
+      expect(gate).toBeGreaterThanOrEqual(0);
+      expect(agent).toBeGreaterThan(gate);
+    });
+
+    test(`${site}: telemetry and the shared packet are wired in`, () => {
       expect(content).toContain('gstack-gate-log');
       expect(content).toContain('gstack-diff-manifest');
-      // The manifest is an index, never a diff replacement — the raw diff
-      // command must still be in the specialist prompt.
-      expect(content).toContain('git diff "$DIFF_BASE"');
-      expect(content).toMatch(/never\s+replaces the (raw )?diff/);
+      expect(content).toContain('gstack-review-packet "$RUN_ID" <base>');
+      expect(content).toContain('Read the review packet at {PACKET_PATH} and the diff at {DIFF_PATH} first.');
     });
 
     test(`${site}: the narrower security-specialist trigger wording never returns`, () => {

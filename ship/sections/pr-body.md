@@ -121,6 +121,9 @@ ZERO-RUN lane never reaches this body unresolved.>
 `~/.claude/skills/gstack/bin/gstack-e2e-receipt summarize <verified-receipt.json> --head HEAD`
 bound to the verified Step 5 receipt path and digest (never re-resolved from a mutable pointer).>
 
+## Advisories (not fixed)
+<At most MAX_ADVISORIES (5) non-blocking findings, sorted by confidence; omit when empty.>
+
 ## Pre-Landing Review
 <findings from Step 9 code review in plain words, or "No issues found."; link long review output instead of pasting it.>
 <In the Agent notes section, never here: Step 9.4's `REVIEW_LOOP:` line, each `Ruled note: …` line `gstack-approvals rulings` prints, verbatim: a finding the owner ruled a disclosed note,

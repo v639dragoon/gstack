@@ -755,17 +755,17 @@ describe('Enum & Value Completeness in review checklist', () => {
     expect(enumLine!.trimStart().startsWith('├─') || enumLine!.trimStart().startsWith('└─')).toBe(true);
   });
 
-  test('Fix-First Heuristic exists in checklist and is referenced by review + ship', () => {
+  test('Fix-First checklist remains, while review + ship never fix advisories', () => {
     expect(checklist).toContain('## Fix-First Heuristic');
     expect(checklist).toContain('AUTO-FIX');
     expect(checklist).toContain('ASK');
 
     const reviewSkill = readSkillUnion('review');
     const shipSkill = readShipUnion();
-    expect(reviewSkill).toContain('AUTO-FIX');
-    expect(reviewSkill).toContain('[AUTO-FIXED]');
-    expect(shipSkill).toContain('AUTO-FIX');
-    expect(shipSkill).toContain('[AUTO-FIXED]');
+    expect(reviewSkill).toContain('ADVISORY findings are NEVER fixed');
+    expect(reviewSkill).toContain('MAX_ADVISORIES');
+    expect(shipSkill).toContain('ADVISORY findings are NEVER fixed');
+    expect(shipSkill).toContain('MAX_ADVISORIES');
   });
 });
 
@@ -1360,12 +1360,13 @@ describe('Codex skill', () => {
     }
   });
 
-  test('/document-release includes the default-on Codex documentation review', () => {
+  test('/document-release gates the Codex documentation voice on its environment flag', () => {
     // The doc-review renders into the carved release-body section (kept out of the
     // always-loaded skeleton to respect the skeleton-byte budget).
     const content = fs.readFileSync(
       path.join(ROOT, 'document-release', 'sections', 'release-body.md'), 'utf-8');
-    expect(content).toContain('Codex Documentation Review (default-on)');
+    expect(content).toContain('Codex Documentation Review (governor-gated)');
+    expect(content).toContain('GSTACK_CODEX_DOC_VOICE=true');
     expect(content).toContain('CODEX_MODE');
     expect(content).toContain('codex-doc-review');
   });
