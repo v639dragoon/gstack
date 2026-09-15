@@ -58,11 +58,12 @@ describe('cross-model synthesis emit instructions', () => {
     expect(resolver).toMatch(/Claude edge-case audit[^\n]*[\s\S]+?Recommendation:\s*<action>\s*because/);
   });
 
-  test('scripts/resolvers/outside-voice-steps.ts Codex adversarial command requires Recommendation', () => {
+  test('scripts/resolvers/outside-voice-steps.ts Codex defensive audit and structured review require Recommendation', () => {
     const resolver = generateAdversarialStep({ host: 'claude', paths: HOST_PATHS.claude, skillName: 'review', tmplPath: 'review/SKILL.md.tmpl' });
     // The codex exec command's prompt string must include the emit
     // instruction. Match within the codex defensive audit section.
     expect(resolver).toMatch(/Codex defensive audit pass[\s\S]+?Recommendation:\s*<action>\s*because/);
+    expect(resolver).toMatch(/governor routed[\s\S]+?codex exec[\s\S]+?Recommendation:\s*<action>\s*because/);
   });
 });
 
