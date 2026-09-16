@@ -791,6 +791,15 @@ describe('Completeness Principle in generated SKILL.md files', () => {
       expect(content).toContain('references/preamble-full.md');
     });
   }
+
+  test('the opt-in preamble reference keeps bounded completion guidance', () => {
+    const content = fs.readFileSync(path.join(ROOT, 'references/preamble-full.md'), 'utf-8');
+    expect(content).toContain('Completeness Principle');
+    expect(content).toContain('Bounded Completion');
+    expect(content).toContain('10 = every material in-scope case');
+    expect(content).toContain('Note: options differ in kind, not coverage');
+    expect(content).toContain('Do not fabricate scores');
+  });
 });
 
 // --- Part 7: Planted-bug fixture validation (A4) ---
@@ -1111,6 +1120,7 @@ describe('ship step numbering', () => {
     const unexpected = fractional.filter((n) => !ALLOWED_SUBSTEPS.has(n));
     expect(unexpected).toEqual([]);
     expect(headings.filter((n) => n === '11.5')).toHaveLength(1);
+    expect(headings.filter((n) => n === '6.5')).toHaveLength(1); // Governor flags exist before Steps 7–8.
   });
 
   test('review/SKILL.md step numbers unchanged (regression guard for resolver conditionals)', () => {

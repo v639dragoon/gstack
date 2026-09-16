@@ -81,7 +81,7 @@ rerun. Cite the original command, result, timestamp and log; never resample. Man
 `--label <lane> --expect-cmd '<exact Step 5 command>'`, like this example:
 
 ```bash
-~/.claude/skills/gstack/bin/gstack-evidence check --label tests --expect-cmd '<tests>' --label vitest --expect-cmd '<vitest>' --max-age 24 --allow-paths CHANGELOG.md,VERSION,package.json,agents-digest/gstack-AGENTS.md
+~/.claude/skills/gstack/bin/gstack-evidence check --label tests --expect-cmd '<tests>' --label vitest --expect-cmd '<vitest>' --max-age 24 --allow-paths CHANGELOG.md,VERSION,agents-digest/gstack-AGENTS.md --allow-version-only package.json
 ```
 
 `--allow-paths` exempts only release metadata (in `package.json`, only a version edit). Docs, TODO edits, new/generated tests and fixes
@@ -94,6 +94,15 @@ make evidence STALE even without a new code review.
 | ZERO-RUN: the receipt's `tests_ran` is 0 | STALE-equivalent: use Step 5's ZERO-RUN triage (a failed lane), never FRESH, even with exit 0. |
 | `tests_ran: unknown` | Non-blocking: keep the exit-0 verdict, cite the lane as `count unavailable`. Never record it as ZERO-RUN or as a counted pass. |
 | Only receipt storage/readback failed | Prove unchanged final content, the same command and valid age from the successful run's evidence. Cite its exact command, exit, timestamp and log as **ledger unavailable**, never FRESH. Without that proof, use STALE/MISSING. |
+
+Include only lane labels that ran in Step 5. Each `--expect-cmd` must match the
+wrapped command exactly. `--allow-version-only` permits only a top-level
+`version` change in package.json. FRESH requires the recorded Node runtime
+and worktree fingerprint.
+
+On resume, reuse a lane only when its evidence is FRESH. Step 9.1's
+`gstack-review-budget resume` reuses terminal reviewer verdicts only with
+identical content, base, policy and plan.
 
 No test lanes: rerun with `--no-lanes-approved` on Step 5's explicit untested-scope approval,
 or run Steps 5–15, including the no-tests decision, then return to Step 16 stage 1.

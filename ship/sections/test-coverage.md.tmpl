@@ -1,5 +1,12 @@
 ## Step 7: Test Coverage Audit
 
+Before Steps 7–8 read their flags, run `gstack-diff-manifest <base>` and
+`gstack-review-budget plan "$MANIFEST_PATH" --cycle 0` from the installed bin directory.
+Carry RUN_ID, CYCLE, COVERAGE_AUDIT, PLAN_COMPLETION and REPAIR_CYCLES_MAX as literals.
+Step 9.1 refreshes this same run after audit writes. Reuse the run ID, audit
+attempts and repair counts.
+
+
 Before dispatch, run
 `~/.claude/skills/gstack/bin/gstack-review-budget dispatch "$RUN_ID" coverage-audit --cycle <n>`.
 On exit 2 print its line and do not dispatch.
@@ -51,6 +58,19 @@ After your analysis, output a single JSON object on the LAST LINE of your respon
 {"coverage_pct":N,"gaps":N,"diagram":"<full markdown coverage diagram for PR body>","tests_added":["path",...],"coverage_pct_value":N,"weak_gaps":[{"path":"...","existing_test":"...","reason":"star_one|gate_failed|unrated"}],"tests_extended":["path",...],"tests_rejected":[{"path_or_gap":"...","reason_code":"...","reason":"..."}],"regression_proof":{"red_at_head":N,"base_green":N,"base_unavailable":N}}
 `coverage_pct` is Y (paths with any test), `coverage_pct_value` is X (paths with a ★★/★★★ test), `gaps` counts only paths with no test. Use null for an undetermined or skipped coverage percentage, not zero. Include every remaining gap in the diagram so the parent can target a second pass.
 ````
+
+**Record the pass before anything else** (every AI pass in a ship run leaves a budget verdict and a gate row; a missing row is missing coverage, never a clean pass):
+
+```bash
+~/.claude/skills/gstack/bin/gstack-review-budget verdict "$RUN_ID" coverage-audit <clean|issues_found|error|timeout> --cycle <n>
+~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"ship","gate":"coverage-audit","purpose":"test coverage audit","trigger":"review-plan","model":"sonnet","effort":"agent-default","effort_source":"routed","budget":1,"retry":"inline-fallback","status":"{completed|unavailable}","verdict":"{clean|issues_found|error|timeout}","elapsed_s":{N},"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
+```
+
+`clean` = no gaps or every item done; `issues_found` = the audit returned
+findings the parent now applies; `error`/`timeout` = the subagent failed and
+the inline fallback ran (record the fallback's own result as a second verdict
+after the same cycle-scoped dispatch). Step 9.2's completion check owes this
+verdict (`--require-audits`).
 
 **Parent processing:**
 
