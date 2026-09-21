@@ -45,6 +45,19 @@ describe('content-binding template drift', () => {
     expectMentions(text, [['never', 'convergence', 'approval']], 'text');
   });
 
+  test('ship binds governor dispatches and retains upstream snapshot and freshness guards', () => {
+    const ship = rendered('ship/sections/release-prep.md');
+    const binding = ship.slice(ship.indexOf('## Step 11.5'), ship.indexOf('## Step 12:'));
+    expect(binding).toContain('review_binding.start_wtree');
+    expect(binding).toContain('review_binding.end_wtree');
+    expect(binding).toContain('review_freshness');
+    expect(binding).toContain('Never attach new tokens to old work');
+    const core = rendered('ship/SKILL.md');
+    const early = core.indexOf('sections/greptile-early.md');
+    expect(early).toBeGreaterThan(-1);
+    expect(early).toBeLessThan(core.indexOf('sections/test-coverage.md'));
+  });
+
   test('ship Step 16 carries the evidence check (mechanized IRON LAW)', () => {
     const ship = rendered('ship/sections/verify-and-push.md');
     // Harness pass 2026-09-15: package.json is no longer a blanket allow-path;
@@ -134,12 +147,19 @@ describe('content-binding template drift', () => {
     expect(codex).toContain('--finish CODEX_REVIEW_START');
     expect(codex).toContain('"completed":COMPLETED,"converged":CONVERGED');
     expectMentions(codex, [['until', 'genuine', 'fixes']], 'codex');
+    // Preserve the upstream attempt token and the governor's own run/tree binding.
     for (const skill of ['ship', 'review']) {
       const adversarial = rendered(`${skill}/sections/${skill === 'review' ? 'edge-case-audit.md' : 'adversarial.md'}`);
       expect(adversarial).toContain(skill === 'review' ? '--start edge-case-audit' : '--start adversarial-review');
       expect(adversarial).toContain('--finish PASS_START');
       expectMentions(adversarial.replace(/\s+/g, ' '), [skill === 'review' ? ['before', 'edge-case audit', 'structured'] : ['before', 'adversarial', 'structured']], 'adversarial.replace(/\s+/g,  )');
       expect(adversarial).toContain('Each token is consumed once');
+      expect(adversarial).toContain('Adversarial review — governor routed');
+      expect(adversarial).toContain('gstack-review-budget dispatch "$RUN_ID" codex-structured --cycle <n>');
+      expect(adversarial).toContain('gstack-review-budget verdict "$RUN_ID" codex-structured');
+      expect(adversarial).toContain(`"run_id":"{RUN_ID}","skill":"${skill}","gate":"codex-structured"`);
+      expect(adversarial).toContain('"manifest_wtree":"{MANIFEST_WTREE}"');
+      expect(adversarial).toContain('"skill":"adversarial-review"');
     }
   });
 
