@@ -45,7 +45,7 @@ Keep the review-record terms separate:
 
 ## Step 3.4: Workspace-aware queue status (advisory)
 
-Check the claimed VERSION's queue slot. This landing-order advice never blocks review.
+Set `VERSION_MODE=$(~/.claude/skills/gstack/bin/gstack-version-mode)`. Post-merge skips this advisory because it claims no VERSION or queue slot. In-branch: check the claimed VERSION's queue slot. This landing-order advice never blocks review.
 
 ```bash
 bun --no-env-file --config=/dev/null run ~/.claude/skills/gstack/bin/gstack-next-version \

@@ -22,6 +22,11 @@
 
 ## Step 12: Version bump (auto-decide)
 
+**Post-merge:** Use item 2 for `BUMP_LEVEL`, including MINOR/MAJOR questions.
+Skip classify/write/repair, `gstack-next-version`, queue, and `NEW_VERSION`.
+Call the release helper below with the selected `--bump` to obtain Step 13's fragment.
+**In-branch:** Follow items 1–5 below.
+
 Item 3 needs `BUMP_LEVEL`: reuse this invocation's saved level. Else FRESH
 chooses it in item 2 and ALREADY_BUMPED derives it in item 1.
 
@@ -32,6 +37,8 @@ runs items 1 and 3–5; item commands serve only a `STOP:`, which names its reru
 `VERSION: skipped` or `VERSION: <v> kept (…; no write)` ends Step 12 with
 `NEW_VERSION` unset: Step 13 follows its `NEXT:`; Steps 18 and 20 take NO_VERSION's branch
 (`kept`: VERSION stays `<v>`).
+In in-branch mode, `ship: queue_mode stamp-at-merge` replaces items 1–4.
+Post-merge keeps its fragment workflow even with ship policy; never assign a version on that branch. Other policy gates apply.
 
 1. **Classify state** — pure reader, never writes:
    ```bash
@@ -155,3 +162,5 @@ Make bisectable commits; if already committed, continue to Step 16. Never create
    trailers last (a user-named issue: `Fixes: #<n>`). Leave VERSION, CHANGELOG/fragment, TODOS.md
    and the digest uncommitted: Step 16's `finish` commits them last with
    `--trailer 'Co-Authored-By: Claude <noreply@anthropic.com>'`. Do not add a Git tag.
+
+   Post-merge: `finish` commits the fragment with the co-author trailer; never stage version files.

@@ -80,7 +80,8 @@ and parameters (for a model judge, the complete expanded request and rubric); un
 rerun. Cite the original command, result, timestamp and log; never resample. Mandatory reviews still run.
 
 **Check each test lane's receipt as well.** `finish` checks every `--lane` as
-`--label <lane> --expect-cmd '<exact Step 5 command>'`, like this example:
+`--label <lane> --expect-cmd '<exact Step 5 command>'`. Post-merge permits only
+`--allow-paths "$FRAGMENT_PATH"` (exact path). Below is in-branch.
 
 ```bash
 ~/.claude/skills/gstack/bin/gstack-evidence check --label tests --expect-cmd '<tests>' --label vitest --expect-cmd '<vitest>' --max-age 24 --allow-paths CHANGELOG.md,VERSION,agents-digest/gstack-AGENTS.md --allow-version-only package.json
@@ -243,6 +244,11 @@ is a failed lane (stage 4). Continue to Step 18. No documentation writer runs af
 
 ## Step 18: Prepare publication metadata
 
+**Post-merge:** Set `NEW_TITLE="<type>: <summary>"`, stripping any stale version
+prefix; do not use the rewrite helper or NEW_VERSION. Name BUMP_LEVEL and
+FRAGMENT_PATH in the body without claiming an assigned version. The lookup
+and saved-title rules still apply; the prefix instructions below are in-branch only.
+
 First look up open PRs/MRs for `<branch-name>` on the detected platform:
 
 - GitHub: `gh pr list --head <branch-name> --state open --json number,title,url`
@@ -281,7 +287,7 @@ Substitute from earlier steps:
 - **REGRESSION_PROOF**: Step 7's `{"red_at_head":N,"base_green":N,"base_unavailable":N}`; `null` when missing
 - **PLAN_TOTAL** / **PLAN_DONE**: Step 8's plan items, total and DONE + CHANGED (0 with no plan file)
 - **VERIFY_RESULT**: "pass", "fail" or "skipped", set when Step 9 runs Step 8.1's verification list
-- **VERSION**: `NEW_VERSION` from Step 12; `null` (unquoted) under NO_VERSION
+- **VERSION**: post-merge, literal `post-merge:<BUMP_LEVEL>` as a pre-release metric; in-branch, `NEW_VERSION` from Step 12 or `null` (unquoted) under NO_VERSION
 
 The shell supplies the branch. Run it without confirmation.
 
