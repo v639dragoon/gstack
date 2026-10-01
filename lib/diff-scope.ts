@@ -44,6 +44,7 @@ const DATA_FILE_RE = /\.(json|jsonl|ndjson|csv|tsv|png|jpe?g|gif|webp|bmp|ico|av
 const DATA_CONFIG_RE = /(^|\/)\.github\/|(^|\/)config\/|(^|\/)\.[^/]+$|(^|\/)[^/]+\.config\.[^/]+$|^\.gstack\//i;
 
 const CONFIG_ROOT_FILES = new Set([
+  '.env.example',
   'package.json', 'package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb',
   'Gemfile', 'Gemfile.lock',
   'requirements.txt', 'pyproject.toml', 'go.mod', 'Cargo.toml', 'composer.json',
