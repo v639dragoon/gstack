@@ -128,6 +128,8 @@ function adversarialNativePass(ctx: TemplateContext, isShip: boolean): string {
   const inlineRule = isShip ? '' : '\n\n**Inline single-pass mode (small low-risk diffs: `PROD_DIFF_LINES < 100` and `DIFF_LINES < 500`, and `gstack-review-precision select` reported `edgeCaseAuditMode: "inline"` with no override):** Do NOT spawn a subagent — the diff is already in context. Run `~/.claude/skills/gstack/bin/gstack-review-log --start edge-case-audit` (skip if stripped), apply the defensive-security and chaos-engineer rubric below inline in one pass (verifying CRITICAL candidates via `gstack-review-precision gate`), present findings under `EDGE-CASE AUDIT (inline):` (or `EDGE-CASE AUDIT (inline): NO FINDINGS`), and persist the `edge-case-audit` record below with `"source":"in-host"`, `"phase":"edge-case"`, `"completed":true`, `"converged":true`, consuming `--finish PASS_START`. Skip subagent dispatch below and continue to the outside-voice check and Step 5.\n\n**Subagent mode (`PROD_DIFF_LINES >= 100`, `DIFF_LINES >= 500`, any high-risk trigger, or any `--deep` / `--all-specialists` / `--<specialist>` / "full review" / "structured review" / "P1 gate" override):**';
   return `### ${outsideVoiceFor(ctx).nativeLabel} ${isShip ? 'adversarial' : 'edge-case audit'} ${isShip ? 'subagent (on \`DISPATCH: adversarial-native\`)' : '(inline on small low-risk diffs; subagent otherwise)'}${inlineRule}
 
+When \`ADVERSARIAL_CLAUDE=false\`, skip this pass: no Agent, registration or PASS_START. Continue to the enabled outside passes and governor slot.
+
 ${ctx.host === 'codex' && !isShip ? generateGovernorPlan(ctx) : ''}
 
 Before dispatch, run \`~/.claude/skills/gstack/bin/gstack-review-log --start ${isShip ? 'adversarial-review' : 'edge-case-audit'}\`
@@ -163,6 +165,8 @@ The upstream one-corrected-attempt recovery applies; terminal failure never cert
 function adversarialOutsideChallenge(ctx: TemplateContext, isShip: boolean): string {
   return `### ${outsideVoiceFor(ctx).label} ${isShip ? 'adversarial challenge' : 'defensive audit pass'} (${isShip ? 'on \`DISPATCH: outside-voice\`, when' : 'runs whenever'} \`CODEX_MODE\` is \`ready\` or \`unverified\`)
 
+When \`CODEX_CHALLENGE=false\`, skip this pass: no outside invocation or registration; continue to structured review.
+
 ${isShip ? 'On \`DISPATCH: outside-voice\`, if' : 'If'} \`CODEX_MODE\` is \`ready\` or \`unverified\`:
 
 Before launch, register \`upstream-outside:challenge --optional\` and dispatch it
@@ -190,6 +194,8 @@ ${isShip ? 'Other modes skip it; the native pass follows its own DISPATCH line.'
 
 function adversarialStructuredReview(ctx: TemplateContext, isShip: boolean): string {
   return `### ${outsideVoiceFor(ctx).label} structured review (${isShip ? 'on \`DISPATCH: outside-voice\`, 200+ lines' : 'large diffs only, 200+ lines'})
+
+When \`UPSTREAM_STRUCTURED=false\`, skip this pass even for large diffs or user force selection. The separate governor codex-structured slot still runs when planned.
 
 ${isShip ? 'On \`DISPATCH: outside-voice\`, if' : 'If'} \`CODEX_MODE\` is \`ready\` or \`unverified\` and either \`DIFF_TOTAL >= 200\` or the user requested the override above:
 
@@ -283,7 +289,9 @@ export function generateAdversarialStep(ctx: TemplateContext): string {
 
   return `## Step ${stepNum}: ${isShip ? 'Adversarial review' : 'Edge-case audit (always-on)'}
 
-${isShip ? 'Unavailable' : `Every diff gets the ${outsideVoiceFor(ctx).nativeLabel} edge-case audit pass and, whenever its preflight is ready or unverified, the ${outsideVoiceFor(ctx).label} second-model review; both are required. Unavailable`} or disabled outside coverage stays explicit.
+The carried plan literals govern the passes below. If \`CODEX_CHALLENGE\` and \`UPSTREAM_STRUCTURED\` are both false, skip the upstream outside preflight here. The governor slot keeps its own routing and preflight.
+
+${isShip ? 'Unavailable' : `By default, every diff gets the ${outsideVoiceFor(ctx).nativeLabel} edge-case audit pass and, whenever its preflight is ready or unverified, the ${outsideVoiceFor(ctx).label} second-model review; both are required. Unavailable`} or disabled outside coverage stays explicit.
 
 **Detect diff size:**
 
@@ -333,6 +341,8 @@ High-confidence findings (agreed on by multiple sources) should be prioritized f
 ${ctx.host !== 'codex' ? generateGovernorStructured(ctx) : ''}
 
 ${isShip ? `### Finish the adversarial phase
+
+When \`ADVERSARIAL_CLAUDE=false\`, skip the native-incomplete decision below. Use governor completion for required reviewer coverage; enabled passes and supported findings retain the remaining fix/completion decisions.
 
 Apply Step 9.3's matching procedure before testing the actionable fix queue below.
 Only unmatched or reopened findings remain queued. Unvalidated historical Skips
@@ -717,6 +727,8 @@ ${outsideVoiceProvenance(ctx, 'plan-review')}
 export function generateCodexDocReview(ctx: TemplateContext): string {
 
   return `## ${outsideVoiceFor(ctx).label} Documentation Review (default-on)
+
+Read \`gstack-review-budget policy-flags <base>\` from the installed bin and retain \`CODEX_DOC_VOICE\`. When \`CODEX_DOC_VOICE=false\`, skip this pass: no outside invocation or fallback Agent; continue to Step 9. Omitted policy keys retain the default-on behavior below.
 
 After the documentation updates above are written, run an independent cross-model pass that
 checks the docs against what actually shipped. This is a standard part of /document-release,

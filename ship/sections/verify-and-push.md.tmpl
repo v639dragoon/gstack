@@ -12,6 +12,8 @@ also makes Step 15's item-3 commit and runs the pregate (`--docs-rechecked`,
 
 ### 1. Finish writers and prepare outputs
 
+Run Local lanes always. When `FULL_LANES_REQUIRED=false`, skip Full lanes (the full suite and build) and record `build: DEFERRED to CI check {CI_BACKSTOP}` in the output and PR. Run declared generators and local typecheck and test lanes. Otherwise run the Full lanes too.
+
 Before `finish`, confirm every writer (the docs child too) completed or terminated;
 an acknowledged timeout or cancellation alone means STOP until confirmed.
 
@@ -44,6 +46,8 @@ Its `STOP:` names the route:
    stage 3 without a new code review.
 
 ### 3. Resolve documentation freshness
+
+When `DOC_RELEASE=false`, record `Documentation: skipped (tier A/B, no doc-impact)` and continue to stage 4. When `AUDIT_REUSE=true` and dispatch reports `reason=reused`, retain the validated report and audit scope for the accepted metadata-only carry without Blocked recovery.
 
 Compare the base and hashes of the selected release paths, generated
 outputs and docs/templates with Step 14.5's saved values. A prior invocation's

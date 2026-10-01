@@ -2,7 +2,9 @@
 <!-- Regenerate: bun run gen:skill-docs -->
 ## Step 4.8: Edge-case audit (always-on)
 
-Every diff gets the Claude edge-case audit pass and, whenever its preflight is ready or unverified, the Codex second-model review; both are required. Unavailable or disabled outside coverage stays explicit.
+The carried plan literals govern the passes below. If `CODEX_CHALLENGE` and `UPSTREAM_STRUCTURED` are both false, skip the upstream outside preflight here. The governor slot keeps its own routing and preflight.
+
+By default, every diff gets the Claude edge-case audit pass and, whenever its preflight is ready or unverified, the Codex second-model review; both are required. Unavailable or disabled outside coverage stays explicit.
 
 **Detect diff size:**
 
@@ -105,6 +107,8 @@ The Claude edge-case audit always runs: inline in the main thread (0 subagents) 
 
 **Subagent mode (`PROD_DIFF_LINES >= 100`, `DIFF_LINES >= 500`, any high-risk trigger, or any `--deep` / `--all-specialists` / `--<specialist>` / "full review" / "structured review" / "P1 gate" override):**
 
+When `ADVERSARIAL_CLAUDE=false`, skip this pass: no Agent, registration or PASS_START. Continue to the enabled outside passes and governor slot.
+
 
 
 Before dispatch, run `~/.claude/skills/gstack/bin/gstack-review-log --start edge-case-audit`
@@ -137,6 +141,8 @@ The upstream one-corrected-attempt recovery applies; terminal failure never cert
 ---
 
 ### Codex defensive audit pass (runs whenever `CODEX_MODE` is `ready` or `unverified`)
+
+When `CODEX_CHALLENGE=false`, skip this pass: no outside invocation or registration; continue to structured review.
 
 If `CODEX_MODE` is `ready` or `unverified`:
 
@@ -185,6 +191,8 @@ For other modes, retain the native pass above; do not dispatch it again.
 ---
 
 ### Codex structured review (large diffs only, 200+ lines)
+
+When `UPSTREAM_STRUCTURED=false`, skip this pass even for large diffs or user force selection. The separate governor codex-structured slot still runs when planned.
 
 If `CODEX_MODE` is `ready` or `unverified` and either `DIFF_TOTAL >= 200` or the user requested the override above:
 

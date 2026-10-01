@@ -1,11 +1,11 @@
 ## Step 7: Test Coverage Audit
 
-Before Steps 7–8 read their flags, run `gstack-diff-manifest <base>` and
-`gstack-review-budget plan "$MANIFEST_PATH" --cycle 0 --host {{HOST_ID}}` from the installed bin directory.
-Carry RUN_ID, CYCLE, COVERAGE_AUDIT, PLAN_COMPLETION and REPAIR_CYCLES_MAX as literals.
-Step 9.1 refreshes this same run after audit writes. Reuse the run ID, audit
-attempts and repair counts.
+Before Steps 7–8 read their flags, reuse Step 5's RUN_ID. Refresh with
+`gstack-diff-manifest <base> "$RUN_ID"` and `gstack-review-budget plan "$MANIFEST_PATH" --cycle 0 --host {{HOST_ID}}`.
+Carry all plan literals, including GREPTILE, COVERAGE_RATING, AUDIT_REUSE, FULL_LANES_REQUIRED and CI_BACKSTOP.
+Step 9.1 refreshes this same run after audit writes. Preserve the audit attempts and repair counts.
 
+When `AUDIT_REUSE=true`, `DISPATCH=blocked reason=reused` is satisfied: reuse the saved validated report and gate decisions; do not launch a child or consume generation allowance. Supply `--inputs-hash <hash>` to dispatch for any supplied external audit inputs; changed inputs require a new audit. All other blocked outcomes retain their existing handling.
 
 Before dispatch, run
 `~/.claude/skills/gstack/bin/gstack-review-budget dispatch "$RUN_ID" coverage-audit --cycle <n>`.
@@ -73,6 +73,8 @@ after the same cycle-scoped dispatch). Step 9.2's completion check owes this
 verdict (`--require-audits`).
 
 **Parent processing:**
+
+When `COVERAGE_RATING=false`, skip item 4's rating dispatch; take the existing `Star rating: off` gate path from the policy (overriding CLAUDE.md), using `coverage_pct`. Carry this flag into the audit prompt; keep gaps, rejected tests and value cards.
 
 1. Read the subagent's final output. Parse the LAST line as JSON.
 2. Store `coverage_pct`, `coverage_pct_value`, `gaps`, `weak_gaps`, `tests_added`,

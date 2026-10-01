@@ -34,7 +34,9 @@ ${ctx.paths.binDir}/gstack-review-context "$RUN_ID" <base>
 Carry these printed values as literals for the rest of the invocation:
 \`RUN_ID\`, \`CYCLE\`, \`TIER\`, \`SLICE_KIND\`, \`REVIEWERS\`, \`PASSES\`, \`REPAIR_CYCLES_MAX\`,
 \`COVERAGE_AUDIT\`, \`PLAN_COMPLETION\`, \`DOC_RELEASE\`,
-\`CODEX_DOC_VOICE\`, \`PACKET_PATH\`, \`DIFF_PATH\`, \`CI_GREEN\`, \`REUSED\` and \`RERUN\`.
+\`CODEX_DOC_VOICE\`, \`UPSTREAM_SPECIALISTS\`, \`UPSTREAM_STRUCTURED\`, \`ADVERSARIAL_CLAUDE\`,
+\`CODEX_CHALLENGE\`, \`RED_TEAM_LOC_TRIGGER\`, \`GREPTILE\`, \`COVERAGE_RATING\`,
+\`AUDIT_REUSE\`, \`NON_CODE_DELTA\`, \`QA_SMOKE\`, \`FULL_LANES_REQUIRED\`, \`BUILD_GATE\`, \`CI_BACKSTOP\`, \`PACKET_PATH\`, \`DIFF_PATH\`, \`CI_GREEN\`, \`REUSED\` and \`RERUN\`.
 
 \`PASSES\` is the whole-workflow accounting for this run: every AI pass it may
 dispatch (reviewer slots, coverage audit, plan completion, doc release, doc
@@ -99,9 +101,11 @@ ${generateGovernorPlan(ctx)}
 ${ctx.paths.binDir}/gstack-specialist-stats 2>/dev/null || true
 \`\`\`
 
-${isShip ? `### Select specialists
+### Select specialists
 
-Select specialists from the scope signals above.
+When \`UPSTREAM_SPECIALISTS=false\`, skip this pass: upstream scope/adaptive/force selection and fan-out. Instead dispatch only governor-planned \`specialist:*\` / \`red-team\` slots; the core review, merge and QA handoff still run. When true, use the upstream selection below.
+
+${isShip ? `Select specialists from the scope signals above.
 
 **Always-on (every review with 50+ changed lines):**
 1. **Testing** — read \`${ctx.paths.skillRoot}/review/specialists/testing.md\`
@@ -116,9 +120,7 @@ Select specialists from the scope signals above.
 6. **API Contract** — if SCOPE_API=true. Read \`${ctx.paths.skillRoot}/review/specialists/api-contract.md\`
 7. **Design** — if SCOPE_FRONTEND=true. Use the existing design review checklist at \`${ctx.paths.skillRoot}/review/design-checklist.md\` and run the mechanical pass at the top of that checklist (the user-installed design detector, when present) before the LLM items
 8. **Simplification** — if DIFF_LINES > 100. Read \`${ctx.paths.skillRoot}/review/specialists/simplification.md\`. Advisory-only lens: hunts unrequested structure (hand-rolled stdlib, one-implementation abstractions, dependencies duplicating platform features), never coverage.
-9. **State Machines** — if SCOPE_STATE_MACHINE is true or unknown: read \`${ctx.paths.skillRoot}/review/specialists/state-machines.md\`, run \`${ctx.paths.binDir}/gstack-state-matrix outfile\`, Read the file it prints, write the full output there, then run \`${ctx.paths.binDir}/gstack-state-matrix check <file>\` on it.` : `### Select specialists
-
-Right-size dispatch to concrete risk triggers on the changed files. Use the \`gstack-review-precision select\` output printed in the scope step above (or rerun it with those printed \`DIFF_LINES\`, \`CHANGED_PATHS\`, and \`SCOPE_*\` values); if the helper is absent, apply these rules directly:
+9. **State Machines** — if SCOPE_STATE_MACHINE is true or unknown: read \`${ctx.paths.skillRoot}/review/specialists/state-machines.md\`, run \`${ctx.paths.binDir}/gstack-state-matrix outfile\`, Read the file it prints, write the full output there, then run \`${ctx.paths.binDir}/gstack-state-matrix check <file>\` on it.` : `Right-size dispatch to concrete risk triggers on the changed files. Use the \`gstack-review-precision select\` output printed in the scope step above (or rerun it with those printed \`DIFF_LINES\`, \`CHANGED_PATHS\`, and \`SCOPE_*\` values); if the helper is absent, apply these rules directly:
 
 **If DIFF_LINES < 50:** Skip all specialists except State Machines (item 9 decides it). Print: "Small diff ($DIFF_LINES lines) — specialists skipped." Continue to Step ${stepMerge} with the core findings and an empty or State Machines-only specialist list, then the parent's Exploratory QA step and ${nextStep}. Small diffs skip fan-out, never the parent-owned smoke probes or core shared-code checks.
 
@@ -267,6 +269,8 @@ function generateFindingsMerge(ctx: TemplateContext): string {
   const persistRef = isShip ? 'the review-log persist' : 'the review-log entry in Step 5.8';
   return `### Step ${stepMerge}: Collect and merge findings
 
+When \`AUTOFIX_INFORMATIONAL=false\`, the policy overrides advice ASK-only below: BLOCKING is membership in \`BLOCKING_SEVERITIES\` OR \`BLOCKING_CATEGORIES\`; all other findings are ADVISORY. List at most \`MAX_ADVISORIES\` under \`## Advisories (not fixed)\`, never ASK or auto-fix advice. Preserve defect severity and evidence.
+
 Follow these stages in order. Validate core and specialist findings alike, but keep
 their source labels: specialist scoring is not the final review's defect count.
 
@@ -412,6 +416,8 @@ function generateRedTeam(ctx: TemplateContext): string {
   const stepMerge = isShip ? '9.2' : '4.6';
   const fixFirstRef = isShip ? 'Step 9.3 dedup, then Step 9.4 Fix-First' : 'Step 5 Fix-First';
   return `### ${isShip ? 'Red Team' : 'Cross-Cutting Defensive Review'} dispatch (conditional)
+
+When \`RED_TEAM_LOC_TRIGGER=false\`, skip LOC activation. When \`UPSTREAM_SPECIALISTS=false\`, skip upstream Red Team activation; planned \`red-team\` always runs. Label upstream LOC registration \`--trigger loc\`.
 
 **Activation:** Only if ${isShip ? 'DIFF_LINES > 200' : 'DIFF_LINES > 200 (and not in single-pass inline mode)'} OR any specialist produced a CRITICAL finding.
 

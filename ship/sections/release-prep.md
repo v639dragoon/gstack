@@ -2,6 +2,8 @@
 <!-- Regenerate: bun run gen:skill-docs -->
 ## Step 11.5: Bind the reviews
 
+When `ADVERSARIAL_CLAUDE=false`, skip native selection and comparison in items 1–2. Bind the core and governor records to the same reviewed tree and SHA. Governor completion still requires all planned slots, enabled registrations and deterministic gates.
+
 1. **Select the two reviews.** Run `~/.claude/skills/gstack/bin/gstack-review-read`.
    Select this invocation's final Step 9 record (`skill:"review"`, `via:"ship"`) and Step 11 native record (`skill:"adversarial-review"`;
    none after `ADVERSARIAL: skipped`). Match each to its saved

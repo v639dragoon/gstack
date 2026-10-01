@@ -114,7 +114,7 @@ inline: skip
 Read `~/.claude/skills/gstack/review/checklist.md` (else INCOMPLETE, `Checklist: unavailable`). `references/blocker-gate.md`, `references/secondary-flows.md`
 
 ## Step 2.5: Check for review bot comments
-Bots: `~/.claude/skills/gstack/review/greptile-triage.md`
+`gstack-review-budget policy-flags <base>`; bots: `review/greptile-triage.md` unless `GREPTILE=false`.
 
 ## Step 3: Get the diff
 Read `git diff "$DIFF_BASE"`, each file from `git ls-files --others --exclude-standard`, callers/guards (inline: skip `full-workflow.md`)
