@@ -1,7 +1,7 @@
 ## Step 7: Test Coverage Audit
 
 Before Steps 7–8 read their flags, run `gstack-diff-manifest <base>` and
-`gstack-review-budget plan "$MANIFEST_PATH" --cycle 0` from the installed bin directory.
+`gstack-review-budget plan "$MANIFEST_PATH" --cycle 0 --host {{HOST_ID}}` from the installed bin directory.
 Carry RUN_ID, CYCLE, COVERAGE_AUDIT, PLAN_COMPLETION and REPAIR_CYCLES_MAX as literals.
 Step 9.1 refreshes this same run after audit writes. Reuse the run ID, audit
 attempts and repair counts.

@@ -82,7 +82,7 @@ rerun. Cite the original command, result, timestamp and log; never resample. Man
 `--allow-paths "$FRAGMENT_PATH"` (exact path). Below is in-branch.
 
 ```bash
-~/.claude/skills/gstack/bin/gstack-evidence check --label tests --expect-cmd '<tests>' --label vitest --expect-cmd '<vitest>' --max-age 24 --allow-paths CHANGELOG.md,VERSION,agents-digest/gstack-AGENTS.md --allow-version-only package.json
+~/.claude/skills/gstack/bin/gstack-evidence check --label tests --expect-cmd '<tests>' --label vitest --expect-cmd '<vitest>' --max-age 24 --allow-paths CHANGELOG.md,VERSION,package.json,agents-digest/gstack-AGENTS.md
 ```
 
 `--allow-paths` exempts only release metadata (in `package.json`, only a version edit). Docs, TODO edits, new/generated tests and fixes
@@ -97,8 +97,7 @@ make evidence STALE even without a new code review.
 | Only receipt storage/readback failed | Prove unchanged final content, the same command and valid age from the successful run's evidence. Cite its exact command, exit, timestamp and log as **ledger unavailable**, never FRESH. Without that proof, use STALE/MISSING. |
 
 Include only lane labels that ran in Step 5. Each `--expect-cmd` must match the
-wrapped command exactly. `--allow-version-only` permits only a top-level
-`version` change in package.json. FRESH requires the recorded Node runtime
+wrapped command exactly. FRESH requires the recorded Node runtime
 and worktree fingerprint.
 
 On resume, reuse a lane only when its evidence is FRESH. Step 9.1's

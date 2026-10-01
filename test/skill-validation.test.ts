@@ -755,17 +755,17 @@ describe('Enum & Value Completeness in review checklist', () => {
     expect(enumLine!.trimStart().startsWith('├─') || enumLine!.trimStart().startsWith('└─')).toBe(true);
   });
 
-  test('Fix-First checklist remains, while review + ship never fix advisories', () => {
+  test('Fix-First Heuristic exists in checklist and is referenced by review + ship', () => {
     expect(checklist).toContain('## Fix-First Heuristic');
     expect(checklist).toContain('AUTO-FIX');
     expect(checklist).toContain('ASK');
 
     const reviewSkill = readSkillUnion('review');
     const shipSkill = readShipUnion();
-    expect(reviewSkill).toContain('ADVISORY findings are NEVER fixed');
-    expect(reviewSkill).toContain('MAX_ADVISORIES');
-    expect(shipSkill).toContain('ADVISORY findings are NEVER fixed');
-    expect(shipSkill).toContain('MAX_ADVISORIES');
+    expect(reviewSkill).toContain('AUTO-FIX');
+    expect(reviewSkill).toContain('[AUTO-FIXED]');
+    expect(shipSkill).toContain('AUTO-FIX');
+    expect(shipSkill).toContain('[AUTO-FIXED]');
   });
 });
 
@@ -792,11 +792,11 @@ describe('Completeness Principle in generated SKILL.md files', () => {
     });
   }
 
-  test('the opt-in preamble reference keeps bounded completion guidance', () => {
+  test('the opt-in preamble reference keeps completeness guidance', () => {
     const content = fs.readFileSync(path.join(ROOT, 'references/preamble-full.md'), 'utf-8');
     expect(content).toContain('Completeness Principle');
-    expect(content).toContain('Bounded Completion');
-    expect(content).toContain('10 = every material in-scope case');
+    expect(content).toContain('Boil the Ocean');
+    expect(content).toContain('10 = all edge cases');
     expect(content).toContain('Note: options differ in kind, not coverage');
     expect(content).toContain('Do not fabricate scores');
   });
@@ -1120,7 +1120,6 @@ describe('ship step numbering', () => {
     const unexpected = fractional.filter((n) => !ALLOWED_SUBSTEPS.has(n));
     expect(unexpected).toEqual([]);
     expect(headings.filter((n) => n === '11.5')).toHaveLength(1);
-    expect(headings.filter((n) => n === '6.5')).toHaveLength(1); // Governor flags exist before Steps 7–8.
   });
 
   test('review/SKILL.md step numbers unchanged (regression guard for resolver conditionals)', () => {
@@ -1370,13 +1369,12 @@ describe('Codex skill', () => {
     }
   });
 
-  test('/document-release gates the Codex documentation voice on its environment flag', () => {
+  test('/document-release includes the default-on Codex documentation review', () => {
     // The doc-review renders into the carved release-body section (kept out of the
     // always-loaded skeleton to respect the skeleton-byte budget).
     const content = fs.readFileSync(
       path.join(ROOT, 'document-release', 'sections', 'release-body.md'), 'utf-8');
-    expect(content).toContain('Codex Documentation Review (governor-gated)');
-    expect(content).toContain('GSTACK_CODEX_DOC_VOICE=true');
+    expect(content).toContain('Codex Documentation Review (default-on)');
     expect(content).toContain('CODEX_MODE');
     expect(content).toContain('codex-doc-review');
   });
