@@ -61,9 +61,11 @@ describe('cross-model synthesis emit instructions', () => {
   test('scripts/resolvers/outside-voice-steps.ts Codex defensive audit and structured review require Recommendation', () => {
     const resolver = generateAdversarialStep({ host: 'claude', paths: HOST_PATHS.claude, skillName: 'review', tmplPath: 'review/SKILL.md.tmpl' });
     // The codex exec command's prompt string must include the emit
-    // instruction. Match within the codex defensive audit section.
+    // instruction. Match within the defensive audit section.
     expect(resolver).toMatch(/Codex defensive audit pass[\s\S]+?Recommendation:\s*<action>\s*because/);
-    expect(resolver).toMatch(/governor routed[\s\S]+?codex exec[\s\S]+?Recommendation:\s*<action>\s*because/);
+    // dohma fork (D4): the governor's routed codex-structured reviewer runs
+    // alongside upstream's pass, and its prompt carries the same instruction.
+    expect(resolver).toMatch(/### Governor codex-structured slot[\s\S]+?codex-structured reviewer for the gstack review governor[\s\S]+?Recommendation:\s*<action>\s*because/);
   });
 });
 
