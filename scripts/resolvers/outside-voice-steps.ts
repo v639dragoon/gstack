@@ -128,6 +128,8 @@ function adversarialNativePass(ctx: TemplateContext, isShip: boolean): string {
   const inlineRule = isShip ? '' : '\n\n**Inline single-pass mode (small low-risk diffs: `PROD_DIFF_LINES < 100` and `DIFF_LINES < 500`, and `gstack-review-precision select` reported `edgeCaseAuditMode: "inline"` with no override):** Do NOT spawn a subagent — the diff is already in context. Run `~/.claude/skills/gstack/bin/gstack-review-log --start edge-case-audit` (skip if stripped), apply the defensive-security and chaos-engineer rubric below inline in one pass (verifying CRITICAL candidates via `gstack-review-precision gate`), present findings under `EDGE-CASE AUDIT (inline):` (or `EDGE-CASE AUDIT (inline): NO FINDINGS`), and persist the `edge-case-audit` record below with `"source":"in-host"`, `"phase":"edge-case"`, `"completed":true`, `"converged":true`, consuming `--finish PASS_START`. Skip subagent dispatch below and continue to the outside-voice check and Step 5.\n\n**Subagent mode (`PROD_DIFF_LINES >= 100`, `DIFF_LINES >= 500`, any high-risk trigger, or any `--deep` / `--all-specialists` / `--<specialist>` / "full review" / "structured review" / "P1 gate" override):**';
   return `### ${outsideVoiceFor(ctx).nativeLabel} ${isShip ? 'adversarial' : 'edge-case audit'} ${isShip ? 'subagent (on \`DISPATCH: adversarial-native\`)' : '(inline on small low-risk diffs; subagent otherwise)'}${inlineRule}
 
+When \`NON_CODE_DELTA=true\` and this native slot was carried by a successful \`carry-forward\`, reuse its audited receipt: do not register/dispatch another attempt or create a PASS_START. This exception never accepts missing native coverage.
+
 When \`ADVERSARIAL_CLAUDE=false\`, skip this pass: no Agent, registration or PASS_START. Continue to the enabled outside passes and governor slot.
 
 ${ctx.host === 'codex' && !isShip ? generateGovernorPlan(ctx) : ''}
@@ -165,7 +167,7 @@ The upstream one-corrected-attempt recovery applies; terminal failure never cert
 function adversarialOutsideChallenge(ctx: TemplateContext, isShip: boolean): string {
   return `### ${outsideVoiceFor(ctx).label} ${isShip ? 'adversarial challenge' : 'defensive audit pass'} (${isShip ? 'on \`DISPATCH: outside-voice\`, when' : 'runs whenever'} \`CODEX_MODE\` is \`ready\` or \`unverified\`)
 
-When \`CODEX_CHALLENGE=false\`, skip this pass: no outside invocation or registration; continue to structured review.
+When \`CODEX_CHALLENGE=false\`, skip this pass: no outside invocation or registration; continue to structured review. A successful NON_CODE_DELTA carry of upstream-outside:challenge also satisfies it; reuse the audited receipt without dispatch.
 
 ${isShip ? 'On \`DISPATCH: outside-voice\`, if' : 'If'} \`CODEX_MODE\` is \`ready\` or \`unverified\`:
 
@@ -195,7 +197,7 @@ ${isShip ? 'Other modes skip it; the native pass follows its own DISPATCH line.'
 function adversarialStructuredReview(ctx: TemplateContext, isShip: boolean): string {
   return `### ${outsideVoiceFor(ctx).label} structured review (${isShip ? 'on \`DISPATCH: outside-voice\`, 200+ lines' : 'large diffs only, 200+ lines'})
 
-When \`UPSTREAM_STRUCTURED=false\`, skip this pass even for large diffs or user force selection. The separate governor codex-structured slot still runs when planned.
+When \`UPSTREAM_STRUCTURED=false\`, skip this pass even for large diffs or user force selection. A successful NON_CODE_DELTA carry of upstream-outside:structured also satisfies it without dispatch. The separate governor codex-structured slot still runs when planned.
 
 ${isShip ? 'On \`DISPATCH: outside-voice\`, if' : 'If'} \`CODEX_MODE\` is \`ready\` or \`unverified\` and either \`DIFF_TOTAL >= 200\` or the user requested the override above:
 
@@ -241,7 +243,7 @@ its original token. If it never started because it was unavailable, disabled or
 size-gated, omit \`--finish PASS_START\` and set completed/converged false.
 Do not create or borrow a token just to save a result.
 \`\`\`bash
-~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"${isShip ? 'adversarial-review' : 'edge-case-audit'}",${isShip ? '"via":"ship",' : ''}"timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"${ctx.host}","outside_provider":"${outsideVoiceFor(ctx).id}","outside_status":"OUTSIDE_STATUS","phase":"PHASE","tier":"always","gate":"GATE","effort":"high","effort_source":"default","commit":"'"$(git rev-parse --short HEAD)"'","completed":COMPLETED,"converged":CONVERGED${isShip ? ',"findings":FINDINGS' : ''}}' --finish PASS_START
+~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"${isShip ? 'adversarial-review' : 'edge-case-audit'}",${isShip ? '"via":"ship",' : ''}"run_id":"{RUN_ID}","cycle":{N},"timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"${ctx.host}","outside_provider":"${outsideVoiceFor(ctx).id}","outside_status":"OUTSIDE_STATUS","phase":"PHASE","tier":"always","gate":"GATE","effort":"high","effort_source":"default","commit":"'"$(git rev-parse --short HEAD)"'","completed":COMPLETED,"converged":CONVERGED${isShip ? ',"findings":FINDINGS' : ''}}' --finish PASS_START
 \`\`\`
 PASS_START belongs to that attempt, not the parent's REVIEW_START. Each token is consumed once.
 Fill fields from this attempt, not the parent's ${isShip ? 'Step 9.4' : 'Step 5.8'} result:
@@ -840,7 +842,7 @@ function generateGovernorStructured(ctx: TemplateContext): string {
   return `### Governor codex-structured slot
 
 
-Run this additional slot only when codex-structured is planned and not in REUSED.
+Run this additional slot only when codex-structured is planned and not in REUSED. A successful NON_CODE_DELTA carry-forward also satisfies it; preserve its audit record and do not dispatch again.
 It does not replace the required native pass, upstream outside challenge, or
 structured P1 decision. Record all of them separately.
 
@@ -947,7 +949,7 @@ aggregates; gate telemetry retains tokens (from the \`tokens used\` line in
 stderr when present), \`fix_cycle\`, \`rerun_cause\`, and \`manifest_wtree\`:
 
 \`\`\`bash
-~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"adversarial-review","timestamp":"TIMESTAMP","status":"STATUS","source":"codex-structured","tier":"{TIER}","gate":"GATE","model":"{CODEX_MODEL}","effort":"{PLAN_EFFORT}","effort_source":"routed","commit":"COMMIT"}'
+~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"adversarial-review","run_id":"{RUN_ID}","cycle":{N},"timestamp":"TIMESTAMP","status":"STATUS","source":"codex-structured","tier":"{TIER}","gate":"GATE","model":"{CODEX_MODEL}","effort":"{PLAN_EFFORT}","effort_source":"routed","commit":"COMMIT"}'
 ~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"${ctx.skillName}","gate":"codex-structured","trigger":"review-plan","model":"{CODEX_MODEL}","model_requested":"{CODEX_MODEL_REQUESTED}","model_source":"{CODEX_MODEL_SOURCE}","model_substituted":{true|false},"model_substitution_reason":"{CODEX_MODEL_SUBSTITUTION_REASON}","effort":"{PLAN_EFFORT}","effort_source":"routed","elapsed_s":{CODEX_ELAPSED_S},"tokens":{"total":{N},"source":"codex-stderr"},"verdict":"{clean=pass|fail|timeout|error}","findings":{"p1":{N}},"fix_cycle":{N},"rerun_cause":{null|"delta-verification"|"scope-expansion:{triggers}"},"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
 \`\`\`
 

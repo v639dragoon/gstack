@@ -12,7 +12,9 @@ also makes Step 15's item-3 commit and runs the pregate (`--docs-rechecked`,
 
 ### 1. Finish writers and prepare outputs
 
-Run Local lanes always. When `FULL_LANES_REQUIRED=false`, skip Full lanes (the full suite and build) and record `build: DEFERRED to CI check {CI_BACKSTOP}` in the output and PR. Run declared generators and local typecheck and test lanes. Otherwise run the Full lanes too.
+When `NON_CODE_DELTA=true`, run `rerun-check` before choosing lanes. Only `TEST_ONLY=true` or `DOC_ONLY=true` with `FULL_RERUN=false` sets `LOCAL_LANES_ONLY=true`. In that case retain Full lane receipts as STALE pending stage 2's carry proof. Run generators and take the full route if they change source or substantive output.
+
+Run Local lanes always. When `FULL_LANES_REQUIRED=false`, skip Full lanes (the full suite and build) and record `build: DEFERRED to CI check {CI_BACKSTOP}` in the output and PR. Run declared generators and local typecheck and test lanes. Otherwise run the Full lanes too unless `LOCAL_LANES_ONLY=true`.
 
 Before `finish`, confirm every writer (the docs child too) completed or terminated;
 an acknowledged timeout or cancellation alone means STOP until confirmed.
@@ -24,6 +26,8 @@ missing** with the command, error and repair. Never invent a substitute command.
 **If blocked:** repair it, repeat stage 1, then continue to stage 2: a content repair is behavior there.
 
 ### 2. Choose the change route
+
+When `NON_CODE_DELTA=true`, run `gstack-review-budget rerun-check "$RUN_ID" --cycle <n>`. Only `TEST_ONLY=true` or `DOC_ONLY=true` with `FULL_RERUN=false` permits `gstack-review-budget carry-forward "$RUN_ID" --cycle <n>` followed by `gstack-review-log --carry-forward "$RUN_ID"`. Require both to succeed. Save the audit and new reviewed tree, verify the delta, refresh stale Local lane receipts and proceed to stage 3. Full receipts remain STALE with their original results and carry proof. Do not exempt docs or replan for this carry. `FULL_RERUN=true` requires route 1 even for paths shaped as docs.
 
 `finish` runs `git diff <reviewed-tree> <current-tree>` (`--reviewed-tree`, saved before Step 12
 by `~/.claude/skills/gstack/bin/gstack-wtree`) and prints `ROUTE:`. No saved tree: pass `review_binding.end_wtree` from Step 11.5's bound Step 9 record;
