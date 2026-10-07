@@ -152,6 +152,8 @@ settlement and missing-coverage rules; the budget allows one corrected attempt.
 Routed codex-structured remains an additional Step 4.8 slot.
 
 
+
+
 For each selected specialist, launch an independent subagent via the Agent tool.
 **Launch ALL selected specialists in a single message** (multiple Agent tool calls)
 so they run in parallel. Each subagent has fresh context — no prior review bias.
@@ -359,9 +361,11 @@ When `RED_TEAM_LOC_TRIGGER=false`, skip LOC activation. When `UPSTREAM_SPECIALIS
 
 Register upstream activation as `upstream-specialist:cross-cutting` unless red-team
 already occupies a planned slot. Dispatch the chosen gate through review-budget
-before the Agent call; record its verdict and gate row afterward. A planned
+before the Sonnet Agent call; record its verdict and gate row afterward. A planned
 red-team runs even without upstream activation. Upstream-required activation is
 accounted separately and does not consume the single routed escalation.
+
+
 
 If activated, dispatch one more subagent via the Agent tool (pass `run_in_background: false` when available — foreground; subagents default to background since Claude Code v2.1.198; A launch receipt means it went background: await its completion notice.)
 
