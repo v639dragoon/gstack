@@ -646,6 +646,8 @@ or replace REVIEW_START at log time; finish only this pass's own token.
 
 ### Report the final review
 
+Report each finding at the length the decision needs: the problem, the evidence line and the fix, with no preamble.
+
 Emit one final report merging all reviewers:
 1. `Pre-Landing Review: N issues (X critical, Y informational)` counts final unresolved
    non-advisory defects. State INCOMPLETE if `COMPLETED` is false, even when N=0.

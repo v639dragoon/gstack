@@ -340,7 +340,7 @@ sources and counting overlapping savings once. Keep actual specialist stats;
 core-only advice must not create a specialist dispatch or finding.
 Normal AUTO-FIX/ASK rules apply, with advice ASK-only. Missing coverage still blocks
 completion. Advice never permits edits while readers are active or replaces a required review.
-**Persist per-gate telemetry (Phase 0):** append one gate record per dispatched
+**Persist per-gate telemetry:** append one gate record per dispatched
 specialist (including the cross-cutting reviewer) using carried literals:
 
 ```bash

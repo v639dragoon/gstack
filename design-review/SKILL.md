@@ -226,8 +226,7 @@ case "$_RC" in
 esac
 ```
 
-If `DESIGN_NOT_AVAILABLE`: skip visual mockup generation and fall back to the
-existing HTML wireframe approach (`DESIGN_SKETCH`). Design mockups are a
+If `DESIGN_NOT_AVAILABLE`: skip visual mockup generation. Design mockups are a
 progressive enhancement, not a hard requirement.
 
 Comparison boards are local HTML files: open them with `open file://...` on macOS
@@ -679,17 +678,9 @@ Evaluate response feel (delays, missing loading states), transition quality (int
 
 ### Goodwill Reservoir (track across the flow)
 
-Keep a heuristic goodwill meter starting at 70/100; the drains and fills matter, not the number. Drains: hidden information the user wants (pricing, contact, shipping) −15; interstitials, splash screens or forced tours −15; format punishment (rejecting dashes in a phone number) −10; unnecessary information requests −10; sloppy appearance −10; each ambiguous choice −5. Fills: top tasks obvious +10; graceful error recovery with a specific fix +10; upfront about costs and limits +5; each saved step (direct links, smart defaults, autofill) +5; apologizes when things go wrong +5.
+As you walk the user flow, keep track of goodwill qualitatively. Note each friction that drains it: hidden information the user would want (pricing, contact, shipping), format punishment (rejecting valid input such as dashes in phone numbers), unnecessary information requests, interstitials, splash screens or forced tours blocking the task, sloppy or unprofessional appearance, and ambiguous choices that require thinking. Note each thing that replenishes it: obvious and prominent top tasks, upfront honesty about costs and limitations, saved steps (direct links, smart defaults, autofill), graceful error recovery with specific fix instructions, and apologies when things go wrong.
 
-Report it as a dashboard, one line per step:
-
-```
-Goodwill: 70 ████████████████████░░░░░░░░░░
-  Step 1: Dashboard   70 → 55  (-15 interstitial tour popup)
-  FINAL: 55/100
-```
-
-Below 30 = critical UX debt, 30-60 = needs work, above 60 = healthy. File the biggest drains and fills as findings.
+Report the biggest drains and fills as specific findings, naming the step where each occurred, and close with a verdict: healthy, needs work, or critical UX debt.
 
 ---
 
@@ -836,10 +827,10 @@ Phrase findings as "I notice..." (observation), "I wonder..." (question), "What 
 - One job per section
 - "If deleting 30% of the copy improves it, keep deleting"
 - Cards earn their existence — no decorative card grids
-- NEVER use small, low-contrast type (body text < 16px or contrast ratio < 4.5:1 on body text)
-- NEVER put labels inside form fields as the only label (placeholder-as-label pattern — labels must be visible when the field has content)
-- ALWAYS preserve visited vs unvisited link distinction (visited links must have a different color)
-- NEVER float headings between paragraphs (heading must be visually closer to the section it introduces than to the preceding section)
+- Body text is at least 16px with at least 4.5:1 contrast (smaller or fainter text is unreadable on phones)
+- Every form field keeps a visible label once it has content; a placeholder is not a label
+- Visited and unvisited links differ in color so users can see where they have been
+- A heading sits visually closer to the section it introduces than to the preceding section
 
 **Reflexes no detector catches** (check by hand, every time):
 - **Depth has an offset.** Shadows are offset plus soft blur. A zero-offset colored halo is decoration, not depth.
@@ -964,7 +955,7 @@ If the fix involved JS behavior and no test command is known yet (none in CLAUDE
 > **STOP.** Before writing a Phase 8e.5 regression test with no known test command (detect the framework, or offer to bootstrap one), Read `~/.claude/skills/gstack/design-review/sections/test-bootstrap.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
-Then follow /qa Phase 8e.5: study the existing test patterns, encode the exact bug condition, run it, commit on a pass (`test(design): regression test for FINDING-NNN`) or defer on a failure.
+Then follow /qa Phase 8a.5: apply its test value bar, match 2–3 nearby tests, encode the exact bug condition, run it, commit on a pass (`test(design): regression test for FINDING-NNN`) or defer on a failure.
 
 ### 8f. Self-Regulation (STOP AND EVALUATE)
 
