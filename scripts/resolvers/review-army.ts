@@ -368,11 +368,12 @@ ${isShip ? `**EARLY path (DIFF_LINES > 200):** already launched in the SAME para
 dispatch message as the specialists (see "Early Red Team" above); do not
 dispatch again. It receives the checklist from
 \`${ctx.paths.skillRoot}/review/specialists/cross-cutting.md\`, the manifest path,
-and the git diff command — NOT merged findings (none exist yet). Early prompt, after the defensive framing and fixture handling from item 4 of the specialist dispatch:
+and the git diff command — NOT merged findings (none exist yet). Prompt, after the defensive framing and fixture handling from item 4 of the specialist dispatch:
 "You are an independent cross-cutting defensive code reviewer. N specialists are reviewing this diff
 CONCURRENTLY — you will not see their findings. A diff/risk manifest is at
-{MANIFEST_PATH}; read it first as an index, then run
-\`${diffBase(ctx)} && git diff "$DIFF_BASE"\`.
+{MANIFEST_PATH}; read it first as an index. List changed files with
+\`${diffBase(ctx)} && git diff --name-status "$DIFF_BASE"\`,
+then read them as that fixture handling says.
 Hunt for cross-cutting concerns, integration boundary issues, and failure
 modes that specialist checklists don't cover. Output specialist-schema JSON
 findings."
