@@ -169,8 +169,8 @@ test('D3 C3 caller carve-out keeps full triggers, original tokens, local-only re
   expect(review).toContain('### Step 5e: Bounded repair verification');
   for (const text of [review, ship, army]) { expect(text).toContain('carry-forward'); expect(text).toContain('Local'); }
   expect(review).toContain('When `NON_CODE_DELTA=false`, skip the carry exception');
-  expect(review).toContain('The logger refuses narrowed starts for auth/authorization, RLS, billing/entitlements, migrations or secrets');
-  expect(army).toContain('Only `TEST_ONLY=true` or `DOC_ONLY=true` with `FULL_RERUN=false` permits `gstack-review-budget carry-forward');
+  expect(review).toContain('Auth/authorization, RLS, billing/entitlements, migrations, secrets or configured auth/d/env surfaces require full review');
+  expect(army).toContain('only the risky-surface floor below overrides upstream selection');
   expect(ship).toContain('`FULL_RERUN=true` requires route 1 even for paths shaped as docs');
   expect(ship).toContain('Full receipts remain STALE');
   expect(army).toContain('"run_id":"{RUN_ID}","cycle":{N}');
