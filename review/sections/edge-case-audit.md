@@ -101,6 +101,8 @@ The Claude edge-case audit always runs: inline in the main thread (0 subagents) 
 
 ---
 
+
+
 ### Claude edge-case audit (inline on small low-risk diffs; subagent otherwise)
 
 **Inline single-pass mode (small low-risk diffs: `PROD_DIFF_LINES < 100` and `DIFF_LINES < 500`, and `gstack-review-precision select` reported `edgeCaseAuditMode: "inline"` with no override):** Do NOT spawn a subagent — the diff is already in context. Run `~/.claude/skills/gstack/bin/gstack-review-log --start edge-case-audit` (skip if stripped), apply the defensive-security and chaos-engineer rubric below inline in one pass (verifying CRITICAL candidates via `gstack-review-precision gate`), present findings under `EDGE-CASE AUDIT (inline):` (or `EDGE-CASE AUDIT (inline): NO FINDINGS`), and persist the `edge-case-audit` record below with `"source":"in-host"`, `"phase":"edge-case"`, `"completed":true`, `"converged":true`, consuming `--finish PASS_START`. Skip subagent dispatch below and continue to the outside-voice check and Step 5.
@@ -325,7 +327,7 @@ High-confidence findings (agreed on by multiple sources) should be prioritized f
 ### Governor codex-structured slot
 
 
-Run this additional slot only when codex-structured is planned and not in REUSED. A successful NON_CODE_DELTA carry-forward also satisfies it; preserve its audit record and do not dispatch again.
+Run this additional slot only when codex-structured is planned and not in REUSED. In /ship, use every codex-structured PACKET emitted by the saved plan build, carrying its file, out and read fields. Reserve each packet through ship-budget before invoking it; dispatch the governor gate once for the logical reviewer, then record its aggregate verdict after every shard and collect settle. A successful NON_CODE_DELTA carry-forward also satisfies it; preserve its audit record and do not dispatch again.
 It does not replace the required native pass, upstream outside challenge, or
 structured P1 decision. Record all of them separately.
 
