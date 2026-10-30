@@ -49,7 +49,7 @@ import { summarizeReviewLoop } from '../lib/review-scope';
 import { compactPlanPaths } from '../lib/review-plan-json';
 import { governorPlan } from '../lib/review-plan-governor';
 import { loadGovernorPlan } from '../lib/review-governor-packet';
-import { readPolicy } from '../lib/review-policy';
+import { readPolicy, riskyReviewPaths } from '../lib/review-policy';
 
 const HELP = `gstack-review-plan — the review depth of the next /ship step (docs/review-policy.md#review-depth)
 
@@ -186,6 +186,7 @@ function main(): number {
     const m = /GATE_SUMMARY: .*?tagged=\{([^}]*)\}/.exec(stdout ?? '');
     return status === 0 && m ? m[1]!.split(',').reduce((n, kv) => n + (Number(kv.split(':')[1]) || 0), 0) : null;
   };
+  const governorPolicy = readPolicy(root);
   const gateTagsOf = (args: string[]): number | null => { const g = runGateDiff(args); return tagCount(g.stdout, g.status); };
   const diffBase = collected.mergeBase ?? base;
   const scope = scopeOf([diffBase]);
@@ -221,7 +222,7 @@ function main(): number {
   const tiersSetting = runScriptSync(path.join(binDir, 'gstack-config'), ['get', 'review_effort_tiers'], { encoding: 'utf8', timeout: 15_000 });
   const auditEffort = has('--no-tiers') || (tiersSetting.stdout ?? '').trim() === 'off' ? 'host' : 'light';
   const { added, diffLines, paths, deleted, stampOnly, perPath, registry } = collected;
-  let fixRange: { base: string; runtime_lines: number | null; error?: string; touched_gate?: true; ruled?: string[] } | undefined;
+  let fixRange: { base: string; runtime_lines: number | null; error?: string; touched_gate?: true; ruled?: string[]; risky_surface?: string[] } | undefined;
   let routed: ReturnType<typeof ruledEdits> | null = null;
   let ruledAll = false;
   let stamps = new Set<string>();
@@ -242,27 +243,29 @@ function main(): number {
       routed = edits.length && toRule.length && !range.errors.length ? ruledEdits(root, toRule, head, edits) : null;
       const tagsBeyond = (ruled: ReadonlyMap<string, unknown>) => { const g = runGateDiff(['--commit', own!, '--format', 'jsonl']);
         return g.status !== 0 || (g.stdout ?? '').split('\n').slice(1).some(l => { try { const h = JSON.parse(l) as { path?: string; tags?: unknown[] }; return !!h.tags?.length && !ruled.has(h.path ?? '') && !stamps.has(h.path ?? ''); } catch { return false; } }); };
-      ruledAll = !!routed && routed.ruled.size === toRule.length && !tagsBeyond(routed.ruled);
+      const risky = riskyReviewPaths(commit.paths, governorPolicy);
+      ruledAll = !risky.length && !!routed && routed.ruled.size === toRule.length && !tagsBeyond(routed.ruled);
       fixRange = range.errors.length ? unread([...range.errors.slice(0, 5).map(e => `${e.code} ${e.input}`), ...(range.errors.length > 5 ? [`+${range.errors.length - 5} more`] : [])].join('; '))
         : !commit.paths.length ? unread('the fix range is empty: commit the fix after the range base (a base merge alone is not the PR\'s own change)')
-        : ruledAll ? { base: rangeBase, runtime_lines: 0, ruled: [...routed!.ruled.keys()].sort() }
-        : { base: rangeBase, runtime_lines: range.runtimeLines, ...(range.class === 'gate' ? { touched_gate: true as const } : {}) };
+        : ruledAll ? { base: rangeBase, runtime_lines: 0, ruled: [...routed!.ruled.keys()].sort(), risky_surface: risky }
+        : { base: rangeBase, runtime_lines: range.runtimeLines, ...(range.class === 'gate' ? { touched_gate: true as const } : {}), risky_surface: risky };
     }
   }
   const targeted = targetedClasses({ ...collected, scope, gateTagged, ...(active ? { excluded: active.excluded } : {}) });
   const patch = collected.mergeBase ? targetedPatchId(process.cwd(), collected.mergeBase) : 'none';
   const brief = targetedBriefSha();
+  const riskyRepeat = !!fixRange?.risky_surface?.length && (has('--fixed-blocking') || has('--fixed-below') || (has('--post-review') && pass > 0));
   const ran = !['uncommitted', 'none'].includes(patch) && flag('--targeted-ran') === patch;
   const postReview = has('--post-review');
   const fixedPost = !ruledAll && postReview && pass > 0;
   let plan = planReview({
-    ...collected, ...exclusionInput, ...riskPaths, declared: declared as RiskClass[], shape: { panel: review.panel, readerModel: review.reader_model, platform: review.platform, head, platformReview: platform?.ok ? platform.review : null }, scope, gateTagged, targeted: { classes: targeted.classes, ran }, numbers: scanNumbers(kept(added)), force, gated: list('--gated'), floor, tiers: auditEffort !== 'host',
-    criticalFound: has('--critical-found'), adversarialRan: has('--adversarial-ran'), reviewedNumbers: flag('--reviewed-numbers'),
-    history: { priorRounds, priorFull, fullPasses: pass, last, fixedBlocking: !ruledAll && has('--fixed-blocking'), fixedBelow: !ruledAll && (has('--fixed-below') || fixedPost), blockingOpen: has('--blocking-open'), touchedGate: !ruledAll && (has('--touched-gate') || !!fixRange?.touched_gate || fixedPost), pass1Depth, rangeRuntimeLines: fixRange?.runtime_lines, postReview },
+    ...collected, ...exclusionInput, ...riskPaths, declared: declared as RiskClass[], shape: { panel: review.panel, readerModel: review.reader_model, platform: review.platform, head, platformReview: platform?.ok ? platform.review : null }, scope, gateTagged, targeted: { classes: targeted.classes, ran }, numbers: scanNumbers(kept(added)), force, gated: list('--gated'), floor: riskyRepeat ? 'full' : floor, tiers: auditEffort !== 'host',
+    criticalFound: has('--critical-found'), adversarialRan: has('--adversarial-ran'), riskyFullReview: riskyRepeat, reviewedNumbers: flag('--reviewed-numbers'),
+    history: { priorRounds, priorFull, fullPasses: pass, last, fixedBlocking: !ruledAll && has('--fixed-blocking'), fixedBelow: !ruledAll && (has('--fixed-below') || fixedPost), blockingOpen: has('--blocking-open'), touchedGate: riskyRepeat || !ruledAll && (has('--touched-gate') || !!fixRange?.touched_gate || fixedPost), pass1Depth, rangeRuntimeLines: fixRange?.runtime_lines, postReview },
   });
   if (ruledAll) plan.next.reason = `every edit since --range-base is ruled a note (RULED_EDIT), so the range plans as no fix (docs/ship-policy.md#ruled-edits): ${plan.next.reason}`;
   if (fixedPost) plan.next.reason = `edits after the review bound (Step 16 stage 2.1) plan as a fix to a gate-class path, never a note: ${plan.next.reason}`;
-  if (postReview && plan.next.step === 'stop') {
+  if (postReview && plan.next.step === 'stop' && !riskyRepeat) {
     const status = rangeBase ? git(['diff', '-z', '--name-status', '--no-renames', rangeBase, own ?? head])?.split('\0').filter(Boolean) : undefined;
     const pairs = status ? Array.from({ length: status.length >> 1 }, (_, i) => [status[2 * i]!, status[2 * i + 1]!] as const) : undefined;
     const changed = pairs?.map(([, p]) => p);
@@ -291,11 +294,13 @@ function main(): number {
     return EXIT.refused;
   }
   const targetedDeltaOut = delta?.state === 'dispatch' ? { range_base: delta.range_base, paths: delta.paths, classes: targeted.classes } : null;
+  if (riskyRepeat) plan = { ...plan, risky_full_review: true };
+  if (riskyRepeat && !['full', 'voices'].includes(plan.next.step)) plan = { ...plan, next: { step: 'stop', reason: `risky-surface full re-review required: ${plan.next.reason}` }, dispatches: [] };
   if (has('--cycle') && !/^\d+$/.test(flag('--cycle') ?? '')) { process.stderr.write('gstack-review-plan: --cycle must be a non-negative integer\n'); return EXIT.usage; }
   let governor;
   try { if (flag('--run-id')) { const loaded = loadGovernorPlan(root, binDir, flag('--run-id')!, has('--cycle') ? Number(flag('--cycle')) : undefined); governor = { run_id: flag('--run-id')!, cycle: loaded.cycle, plan: loaded.plan }; } }
   catch (e) { process.stderr.write(`gstack-review-plan: governor plan unavailable: ${(e as Error).message}\n`); return EXIT.fail; }
-  plan = governorPlan(plan, readPolicy(root), governor, has('--critical-found') || has('--fixed-blocking'));
+  plan = governorPlan(plan, riskyRepeat ? {} : governorPolicy, governor, has('--critical-found') || has('--fixed-blocking'));
   const selection = policySelection(active && { state: 'active', specs: active.specs, keep: active.keep, excerpt: active.excerpt }, readers);
   plan.dispatches.forEach((d, i) => { plan.dispatches[i] = selectFor(d, selection); });
   const gateScan = { tagged: gateTagged, head };
@@ -328,6 +333,7 @@ function main(): number {
   for (const [p, n] of routed?.ruled ?? []) out.push(ruledEditLine(p, n));
   for (const x of routed?.refused ?? []) out.push(`RULED_EDIT_REFUSED: ${x}`);
   if (targetedDeltaOut) out.push(`TARGETED_DELTA: range_base=${targetedDeltaOut.range_base} paths=${targetedDeltaOut.paths.join(',')} classes=${classList(targetedDeltaOut.classes)}`);
+  out.push(`RISKY_FULL_REVIEW: ${!!plan.risky_full_review}`);
   const another = plan.next.step === 'full' || plan.next.step === 'scoped';
   out.push(reviewPlanLine(plan, pass + (another ? 1 : 0), priorRounds), `NEXT: ${plan.next.step} (${plan.next.reason})`);
   out.push(`PASS_COUNT: finished=${pass}${another ? ` next_pass=${pass + 1} (after pass ${pass + 1} finishes, plan again with --pass ${pass + 1} --last full)` : ''}`);

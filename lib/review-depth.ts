@@ -531,6 +531,8 @@ export interface PlanInput extends ClassInput {
   criticalFound?: boolean;
   /** Step 11's native adversarial pass already ran in this invocation. */
   adversarialRan?: boolean;
+  /** A protected-surface fix needs fresh voices when the table plans a full repeat. */
+  riskyFullReview?: boolean;
   /** The numeric-claim fingerprint the outside voice last reviewed; a change reruns it. */
   reviewedNumbers?: string;
   /** --depth-floor: raises the depth, never lowers it. */
@@ -553,6 +555,7 @@ export type ReviewMode = 'lean' | 'panel' | 'platform';
 export interface ReviewPlan extends DepthResult {
   /** The depth this step runs at: light raised to standard by a fixed blocker, a CRITICAL or an open blocker. */
   governor?: GovernorMetadata;
+  risky_full_review?: boolean;
   stepDepth: Depth;
   depthReasons: string[];
   next: NextStep; numbers: NumbersResult; dispatches: Dispatch[]; skipped: string[]; mode: ReviewMode;
@@ -686,7 +689,7 @@ export function planReviewAt(i: PlanInput, table: (h: History, depth: Depth) => 
     else skipped.push(`red-team (${dcls} class${dcls === 'code' ? `, ${lines} runtime lines, no critical` : ''})`);
     const codeLike = dcls === 'code' || dcls === 'gate';
     const rangeAdversarial = !!next.rangeReaders && (h.rangeRuntimeLines ?? 0) > 0;
-    if (h.fullPasses === 0 || (!i.adversarialRan && codeLike)) {
+    if (h.fullPasses === 0 || ((!i.adversarialRan || i.riskyFullReview) && codeLike)) {
       if (codeLike || rangeAdversarial) add('adversarial-native', 'adversarial', 'full');
       else skipped.push(`adversarial-native (${dcls} class)`);
       if (codeLike || i.numbers.publishes) add('outside-voice', 'outside-voice', 'host');
