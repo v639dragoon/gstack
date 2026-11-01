@@ -47,7 +47,7 @@ import { readRunRecord } from '../lib/ship-run-record';
 import { reviewPaths } from '../lib/ship-budget';
 import { summarizeReviewLoop } from '../lib/review-scope';
 import { compactPlanPaths } from '../lib/review-plan-json';
-import { governorPlan } from '../lib/review-plan-governor';
+import { governorPlan, type GovernorReviewPlan } from '../lib/review-plan-governor';
 import { loadGovernorPlan } from '../lib/review-governor-packet';
 import { readPolicy, riskyReviewPaths } from '../lib/review-policy';
 
@@ -258,7 +258,7 @@ function main(): number {
   const ran = !['uncommitted', 'none'].includes(patch) && flag('--targeted-ran') === patch;
   const postReview = has('--post-review');
   const fixedPost = !ruledAll && postReview && pass > 0;
-  let plan = planReview({
+  let plan: GovernorReviewPlan = planReview({
     ...collected, ...exclusionInput, ...riskPaths, declared: declared as RiskClass[], shape: { panel: review.panel, readerModel: review.reader_model, platform: review.platform, head, platformReview: platform?.ok ? platform.review : null }, scope, gateTagged, targeted: { classes: targeted.classes, ran }, numbers: scanNumbers(kept(added)), force, gated: list('--gated'), floor: riskyRepeat ? 'full' : floor, tiers: auditEffort !== 'host',
     criticalFound: has('--critical-found'), adversarialRan: has('--adversarial-ran'), riskyFullReview: riskyRepeat, reviewedNumbers: flag('--reviewed-numbers'),
     history: { priorRounds, priorFull, fullPasses: pass, last, fixedBlocking: !ruledAll && has('--fixed-blocking'), fixedBelow: !ruledAll && (has('--fixed-below') || fixedPost), blockingOpen: has('--blocking-open'), touchedGate: riskyRepeat || !ruledAll && (has('--touched-gate') || !!fixRange?.touched_gate || fixedPost), pass1Depth, rangeRuntimeLines: fixRange?.runtime_lines, postReview },

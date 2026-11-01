@@ -5,6 +5,12 @@
   "note": "PASSIVE registry (v2 plan T9 / CM2). Fields are IDs, file paths, human titles, and human-readable trigger text ONLY. The skeleton's decision-tree prose is the ONLY place that decides WHEN to read a section; required section reads are checked by test/carve-section-loading.test.ts (case carve-section-loading-review). No machine predicate here — see docs/designs/v2_PLAN.md:663.",
   "sections": [
     {
+      "id": "governor",
+      "file": "governor.md",
+      "title": "Governor accounting and policy",
+      "trigger": "Plan review"
+    },
+    {
       "id": "plan-completion",
       "file": "plan-completion.md",
       "title": "Plan completion audit",

@@ -11,6 +11,12 @@
       "trigger": "starting Steps 0–3 (pre-flight, dashboard, distribution, base merge)"
     },
     {
+      "id": "governor",
+      "file": "governor.md",
+      "title": "Governor accounting and policy",
+      "trigger": "Plan review"
+    },
+    {
       "id": "apple-release",
       "file": "apple-release.md",
       "title": "Apple App Store / TestFlight release adapter",

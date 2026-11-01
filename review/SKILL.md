@@ -92,6 +92,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 | When | Read this section |
 |------|-------------------|
+| Plan review | `sections/governor.md` |
 | leaving Step 1.5 | `sections/plan-completion.md` |
 | interactive Step 3–5.8 | `sections/full-workflow.md` |
 | Select surfaces and read QA methods | Inline in [Step 4](#step-4-critical-pass-core-review); setup and probes run in Step 4.7 |
@@ -114,7 +115,7 @@ inline: skip
 Read `~/.claude/skills/gstack/review/checklist.md` (else INCOMPLETE, `Checklist: unavailable`). `references/blocker-gate.md`, `references/secondary-flows.md`
 
 ## Step 2.5: Check for review bot comments
-`gstack-review-budget policy-flags <base>`; bots: `review/greptile-triage.md` unless `GREPTILE=false`.
+`gstack-review-budget policy-flags <base>`; `review/greptile-triage.md` unless `GREPTILE=false`.
 
 ## Step 3: Get the diff
 Read `git diff "$DIFF_BASE"`, each file from `git ls-files --others --exclude-standard`, callers/guards (inline: skip `full-workflow.md`)

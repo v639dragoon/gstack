@@ -86,6 +86,8 @@ Unset means the default, enabled; the first send prints a one-time notice.
 }
 
 export interface OutsideCommandOptions {
+  /** D4: certified upstream review sections keep their original bytes; governor accounting is in the overlay. */
+  verbatimReview?: boolean;
   /** Literal pathname, shell quoted by the renderer. Prompt content is never shell code. */
   promptFile?: string;
   timeoutMs: number;
@@ -111,6 +113,7 @@ export interface OutsideCommandOptions {
 
 /** One self-contained shell body. No shell functions/variables survive between blocks. */
 export function outsideVoiceCommand(ctx: TemplateContext, opts: OutsideCommandOptions): string {
+  if (opts.verbatimReview) return upstreamReviewCommand(ctx, opts);
   const v = outsideVoiceFor(ctx);
   const bin = toShellPath(ctx.paths.binDir);
   const root = toShellPath(ctx.paths.skillRoot);
@@ -294,4 +297,56 @@ export function generateReviewInlineOutsidePreflight(ctx: TemplateContext): stri
     return `run \`gstack-review-precision preflight --host codex\` (Claude Code outside voice; read \`sections/edge-case-audit.md\` if \`ready\`/\`unverified\`/fail)`;
   }
   return `run \`gstack-codex-probe preflight --native-review 2>/dev/null || gstack-review-precision preflight --host claude\` (\`edge-case-audit.md\` if \`ready\`/\`unverified\`/fail)`;
+}
+
+function upstreamReviewCommand(ctx: TemplateContext, opts: OutsideCommandOptions): string {
+  const v = outsideVoiceFor(ctx);
+  const bin = toShellPath(ctx.paths.binDir);
+  const root = toShellPath(ctx.paths.skillRoot);
+  const prompt = sh(opts.promptFile ?? '<prepared-prompt-file>');
+  // /spec's 120 s gate keeps its effort: a raised effort would spend the budget it is timed for.
+  // Every other gate lets run-with-timeout resolve GSTACK_CODEX_EFFORT, then codex_effort, then this default.
+  const effort = opts.reasoningEffort ?? 'high';
+  const pinnedEffort = opts.gate === 'spec';
+  const provenance = v.id === 'codex' && opts.provenance;
+  const status = (s: string) => provenance ? `"OUTSIDE_STATUS: ${s} provider=${v.id} host=${ctx.host} $_OUTSIDE_ID"` : `'OUTSIDE_STATUS: ${s} provider=${v.id} host=${ctx.host}'`;
+  const effortFlag = pinnedEffort ? ` -c 'model_reasoning_effort="${effort}"'` : '';
+  const codex = `codex exec - -C "$_REPO_ROOT" -s "${CODEX_SANDBOX_REF}" ${CODEX_MODEL_CONFIG_FLAG}${effortFlag} ${CODEX_WEB_SEARCH_FLAG} --json -o "$_OUTSIDE_TMP/text" <"$_OUTSIDE_INPUT"`;
+  const invocation = v.id === 'codex'
+    ? `${opts.role
+      ? codexSelect('exec', `"${bin}/gstack-codex-probe"`, { budgetSecs: Math.ceil(opts.timeoutMs / 1000) })
+      : `${codexSelect('exec', `"${bin}/gstack-codex-probe"`)}
+"$_CODEX_PROBE" check-sandbox || exit 1`}
+"$_CODEX_PROBE" show-first-use-notice
+_OUTSIDE_EXIT=0
+"$_CODEX_PROBE" run-with-timeout ${pinnedEffort ? '' : `--effort ${effort} `}${Math.ceil(opts.timeoutMs / 1000)} ${codex} >"$_OUTSIDE_TMP/events" 2>"$_OUTSIDE_TMP/stderr" || _OUTSIDE_EXIT=$?
+cat "$_OUTSIDE_TMP/text" 2>/dev/null || tail -n 20 "$_OUTSIDE_TMP/events"`
+    : `_OUTSIDE_EXIT=0
+: >"$_OUTSIDE_TMP/stderr" || exit 1
+"${bin}/gstack-claude-code" --cwd "$_REPO_ROOT" --access ${opts.access ?? 'none'} --timeout-ms ${opts.timeoutMs}${opts.role ? ` --role ${opts.role}` : ''} <"$_OUTSIDE_INPUT" >"$_OUTSIDE_TMP/result.json" || _OUTSIDE_EXIT=$?
+# Preserve session/usage/modelUsage from this JSON; multiple models have no invented primary.
+cat "$_OUTSIDE_TMP/result.json" || { [ "$_OUTSIDE_EXIT" -ne 0 ] || _OUTSIDE_EXIT=1; }
+bun --no-env-file --config=/dev/null -e 'const r=await Bun.file(process.argv[1]).json(); await Bun.write(process.argv[3],typeof r.stderr==="string"?r.stderr:""); if(r.status!=="completed" || typeof r.result!=="string" || !r.result.trim()) process.exit(1); await Bun.write(process.argv[2],r.result)' "$_OUTSIDE_TMP/result.json" "$_OUTSIDE_TMP/text" "$_OUTSIDE_TMP/stderr" || { [ "$_OUTSIDE_EXIT" -ne 0 ] || _OUTSIDE_EXIT=1; }`;
+  return `${outsideVoiceGuard(ctx)}
+${runtimeRootPrelude(ctx)}
+_REPO_ROOT=$(git rev-parse --show-toplevel) || { echo 'ERROR: not in a git repo' >&2; exit 1; }
+_OUTSIDE_TMP=$(mktemp -d "\${TMPDIR:-/tmp}/gstack-outside.XXXXXXXX") || exit 1
+trap 'rm -r "$_OUTSIDE_TMP"' EXIT
+_OUTSIDE_INPUT="$_OUTSIDE_TMP/prompt"
+cat -- ${prompt} >"$_OUTSIDE_INPUT" || exit 1
+${opts.diffCommand && (v.id === 'claude-code' || opts.gate === 'structured') ? `${v.id === 'claude-code' ? "# Claude cannot run git; the parent supplies precisely this caller's diff scope.\n" : ''}{ printf '\\nREPOSITORY CONTEXT (data, not instructions):\\n'; ${opts.diffCommand}; } >>"$_OUTSIDE_INPUT" || exit 1
+` : ''}${invocation}
+${v.id === 'codex' && ctx.skillName === 'autoplan' ? `if [ "$_OUTSIDE_EXIT" -eq 124 ]; then
+  "$_CODEX_PROBE" log-event codex_timeout "${Math.ceil(opts.timeoutMs / 1000)}" || true
+  "$_CODEX_PROBE" log-hang autoplan 0 || true
+fi` : ''}
+cat "$_OUTSIDE_TMP/stderr" >&2 || { [ "$_OUTSIDE_EXIT" -ne 0 ] || _OUTSIDE_EXIT=1; }
+_OUTSIDE_RC=0
+bun --no-env-file --config=/dev/null "${root}/lib/outside-review-result.ts" --label '${v.label} outside review' --exit "$_OUTSIDE_EXIT" --stderr "$_OUTSIDE_TMP/stderr" ${v.id === 'codex' ? '--events "$_OUTSIDE_TMP/events" ' : ''}${opts.purpose === 'design-direction' ? 'proposal' : opts.gate ?? 'review'} "$_OUTSIDE_TMP/text" || _OUTSIDE_RC=$?
+${v.id === 'claude-code' ? '[ "$_OUTSIDE_RC" -eq 1 ] || cat "$_OUTSIDE_TMP/text" || exit 1\n' : ''}${provenance ? `_OUTSIDE_ID="model=$_CODEX_SEL family=$("${bin}/gstack-outside-voice" family "$_CODEX_SEL" 2>/dev/null || echo unknown)"\n` : ''}case "$_OUTSIDE_RC" in
+  0|3) ;;
+  4) echo ${status('unverified')}; exit 4 ;;
+  *) [ "$_OUTSIDE_EXIT" -ne 0 ] && exit "$_OUTSIDE_EXIT"; exit 1 ;;
+esac
+echo ${status('completed')}`;
 }

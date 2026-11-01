@@ -62,6 +62,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 | When | Read this section |
 |------|-------------------|
 | starting Steps 0–3 (pre-flight, dashboard, distribution, base merge) | `sections/preflight.md` |
+| Plan review | `sections/governor.md` |
 | App Store/TestFlight distribution for an Apple app (Step 0.9) | `sections/apple-release.md` |
 | running test and eval suites (Steps 4–6) | `sections/tests.md` |
 | opening the PR early for a parallel Greptile review after the free tests pass (Step 6.5) | `sections/greptile-early.md` |
