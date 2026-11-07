@@ -18,7 +18,7 @@ import { readPolicy } from './review-policy';
 import { resolveCodexRuntimeModel } from '../scripts/resolve-codex-generation-model';
 import { AgentModelError, resolveAgentModel } from './agent-model';
 import { newestModel } from './model-families';
-import { BriefError, briefFile, checkoutRoot, checkoutTree, promptHash, renderBrief, sliceDiff, sliceNote, withWorkspace, type BriefRole, type SectionTexts, type Slots } from './review-brief';
+import { BriefError, assertCodexInputFits, briefFile, checkoutRoot, checkoutTree, promptHash, renderBrief, sliceDiff, sliceNote, withWorkspace, type BriefRole, type SectionTexts, type Slots } from './review-brief';
 import { REVIEW_DIFF_MAX_BYTES, disclosureDigest } from './review-exclude';
 import { appendEvent, readerKey } from './review-ledger';
 import { policySelection, selectFor } from './review-selection';
@@ -280,7 +280,7 @@ export function renderStage(m: Manifest, stage: Stage, t: SectionTexts, diffFor:
     let slice: Record<string, unknown> = {};
     if (role === 'outside-voice' || role === 'codex-structured') {
       const s = sliceDiff(diffFor(r.diff_base ?? m.diff_base, r), REVIEW_DIFF_MAX_BYTES);
-      const diffFile = path.join(briefs, briefFile(role, r.name, r.slice).replace(/\.md$/, '.diff'));
+      const diffFile = path.join(briefs, briefFile(role, r.name, r.slice).replace(/\.prompt\.md$/, '.diff'));
       fs.writeFileSync(diffFile, s.text, { mode: 0o600 });
       Object.assign(slots, { diff_file: diffFile, diff_bytes: String(s.bytes), diff_sha256: createHash('sha256').update(s.text).digest('hex'), ...(s.sliced ? { diff_slice: sliceNote(s, REVIEW_DIFF_MAX_BYTES) } : {}) });
       slice = { payload: { file: diffFile, sha256: slots.diff_sha256 }, ...(s.sliced ? { diff_slice: { kept: s.kept, files: s.files, bytes: s.bytes, total: s.total } } : {}) };
@@ -299,6 +299,7 @@ export function renderStage(m: Manifest, stage: Stage, t: SectionTexts, diffFor:
       targeted = { classes: parseClassList(slots.classes!), rules: TARGETED_RULES, brief_sha: targetedBriefSha(checklist), diff_base: slots.diff_base, ...targetedRead(process.cwd(), slots.diff_base!) };
     }
     const text = withWorkspace(renderBrief(role, slots, t) + (m.governor ? '\n\n' + m.governor.text : ''), workdir, m.fetch_policy, { verdict: true });
+    assertCodexInputFits(role, text);
     const file = path.join(briefs, briefFile(role, r.name, r.slice));
     fs.writeFileSync(file, text, { mode: 0o600 });
     const sha = promptHash(text);
