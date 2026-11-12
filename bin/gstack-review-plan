@@ -245,7 +245,7 @@ function main(): number {
         return g.status !== 0 || (g.stdout ?? '').split('\n').slice(1).some(l => { try { const h = JSON.parse(l) as { path?: string; tags?: unknown[] }; return !!h.tags?.length && !ruled.has(h.path ?? '') && !stamps.has(h.path ?? ''); } catch { return false; } }); };
       const risky = riskyReviewPaths(commit.paths, governorPolicy);
       ruledAll = !risky.length && !!routed && routed.ruled.size === toRule.length && !tagsBeyond(routed.ruled);
-      fixRange = range.errors.length ? unread([...range.errors.slice(0, 5).map(e => `${e.code} ${e.input}`), ...(range.errors.length > 5 ? [`+${range.errors.length - 5} more`] : [])].join('; '))
+      fixRange = range.errors.length ? { ...unread([...range.errors.slice(0, 5).map(e => `${e.code} ${e.input}`), ...(range.errors.length > 5 ? [`+${range.errors.length - 5} more`] : [])].join('; ')), risky_surface: risky.length ? risky : ['risky-surface:unreadable-fix-range'] }
         : !commit.paths.length ? unread('the fix range is empty: commit the fix after the range base (a base merge alone is not the PR\'s own change)')
         : ruledAll ? { base: rangeBase, runtime_lines: 0, ruled: [...routed!.ruled.keys()].sort(), risky_surface: risky }
         : { base: rangeBase, runtime_lines: range.runtimeLines, ...(range.class === 'gate' ? { touched_gate: true as const } : {}), risky_surface: risky };
@@ -256,7 +256,7 @@ function main(): number {
   const brief = targetedBriefSha();
   // Upstream ignores --fixed-below after a completed fix-check: it describes the
   // fixes already checked, not a new risky repair requiring another full pass.
-  const riskyRepeat = !!fixRange?.risky_surface?.length && (has('--fixed-blocking') || (has('--fixed-below') && last !== 'fix-check') || (has('--post-review') && pass > 0));
+  const riskyRepeat = !!fixRange?.risky_surface?.length && (has('--fixed-blocking') || has('--fixed-below') || (has('--post-review') && pass > 0));
   const ran = !['uncommitted', 'none'].includes(patch) && flag('--targeted-ran') === patch;
   const postReview = has('--post-review');
   const fixedPost = !ruledAll && postReview && pass > 0;
