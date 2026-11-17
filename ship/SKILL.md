@@ -95,6 +95,10 @@ sections. Read a section in full before doing its step; do not work from memory.
 | Step 19 printed CAPY_PR: on (Capy session) | `sections/capy-pr.md` |
 | handoff without a PR (--no-pr or automation lane; Step 18) | `sections/handoff.md` |
 | a token cap is set or verdict=delegate printed (Step 1 on) | `sections/budget-handoff.md` |
+| bootstrapping a test framework (B2-B8), only when the Step 4 detection requires it | `sections/test-bootstrap-body.md` |
+| triaging test failures, only when a Step 5 test run has failures | `sections/test-failure-triage.md` |
+| running eval suites, only when the Step 6 selection requires evals | `sections/eval-suites-run.md` |
+| running the codex-structured slot, only when it is planned, not in REUSED and not satisfied by a NON_CODE_DELTA carry-forward | `sections/governor-structured-slot.md` |
 
 ## Steps 0–3: Pre-flight, Distribution & Base Merge
 If the ask is App Store/TestFlight distribution for an Apple app, read `sections/apple-release.md` first — Store distribution proceeds through that adapter from the current branch. The branch gate and repository-landing pipeline apply only to repository-landing asks: If on the base branch or the repo's default branch, **abort**: "You're on the base branch. Ship from a feature branch."
