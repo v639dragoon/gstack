@@ -35,6 +35,7 @@ import { finishPlan, recordFinishPlan } from './plan-record';
 import { PREPUSH_CHECK_IDS } from './pregate/index';
 import { checkBranch, loadPlainTitlePolicy, type PlainFinding } from './plain-title';
 import { buildRunCheck } from './pregate/run-check';
+import { readPolicy, riskyReviewPaths } from './review-policy';
 import { gitPath } from './git-path';
 import { receiptReviewAtHead } from './ship-receipt-depth';
 import { BIN_DIR } from './script-invocation';
@@ -317,6 +318,11 @@ function route(cwd: string, base: string, reviewed: string, reviewedBase: Review
     if (verdict === 'context' || verdict === 'spliced') baseSide.add(p);
     const metadata = isMetadata(p);
     by[verdict === 'same' || verdict === 'context' ? 'base' : metadata ? 'metadata' : sides && isTestCode(p, opts.testCode) ? 'tests' : classifyPath(p, cwd) === 'docs' && !matchesAny(opts.bookkeeping, p) ? 'docs' : verdict === 'spliced' ? 'context' : 'behavior'].push(p);
+  }
+  const protectedEdits = riskyReviewPaths([...by.behavior, ...by.docs, ...by.tests, ...by.context], readPolicy(cwd));
+  if (protectedEdits.length) {
+    r.stop(`protected surfaces changed since review (${short(protectedEdits)}): run gstack-review-plan --post-review for a full review of the final head (stage 2.1)`);
+    return null;
   }
   const shippedTests = by.tests.filter(p => onlyShipped.has(p));
   const gated = new Set([...(gateEditedPaths(cwd, reviewed, now, by.tests.filter(p => !onlyShipped.has(p) && !baseSide.has(p))) ?? by.tests), ...(gateEditedPaths(cwd, sides?.currentBase ?? reviewed, now, shippedTests) ?? shippedTests)]);

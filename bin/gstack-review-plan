@@ -297,7 +297,7 @@ function main(): number {
   }
   const targetedDeltaOut = delta?.state === 'dispatch' ? { range_base: delta.range_base, paths: delta.paths, classes: targeted.classes } : null;
   if (riskyRepeat) plan = { ...plan, risky_full_review: true };
-  if (riskyRepeat && !['full', 'voices'].includes(plan.next.step)) plan = { ...plan, next: { step: 'stop', reason: `risky-surface full re-review required: ${plan.next.reason}` }, dispatches: [] };
+  if (riskyRepeat && !['full', 'voices'].includes(plan.next.step)) plan = { ...plan, next: { step: 'stop', reason: 'risky-surface full re-review required; park or start /gstack-ship again for a read-only full review of the final head' }, dispatches: [] };
   if (has('--cycle') && !/^\d+$/.test(flag('--cycle') ?? '')) { process.stderr.write('gstack-review-plan: --cycle must be a non-negative integer\n'); return EXIT.usage; }
   let governor;
   try { if (flag('--run-id')) { const loaded = loadGovernorPlan(root, binDir, flag('--run-id')!, has('--cycle') ? Number(flag('--cycle')) : undefined); governor = { run_id: flag('--run-id')!, cycle: loaded.cycle, plan: loaded.plan, bug_class: loaded.bugClasses }; } }

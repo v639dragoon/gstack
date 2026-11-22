@@ -1,0 +1,89 @@
+/** The full-round planner and dispatcher must cover protected edits before a release can continue. */
+import { expect, test } from 'bun:test';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { readManifest } from '../lib/review-pass';
+import { runScriptSync } from '../lib/script-invocation';
+import { gitArgvIn } from './helpers/scratch-repo';
+
+const ROOT = path.join(import.meta.dir, '..');
+const AUTH = 'lib/auth/access.ts';
+const CHARGE = 'src/charge.ts';
+const SOURCE = 'export const spendCapUsd = 25;\nexport function charge(amountUsd: number) { if (amountUsd > spendCapUsd) throw new Error("over cap"); return amountUsd; }\n';
+
+function fixture() {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'protected-review-'));
+  const repo = path.join(temp, 'repo');
+  fs.mkdirSync(repo);
+  const env = { ...process.env, GSTACK_STATE_ROOT: path.join(temp, 'state'), GSTACK_APPROVALS_DIR: path.join(temp, 'approvals'), GSTACK_APPROVALS_MIRROR: '0', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...args: string[]) => {
+    const result = gitArgvIn(repo, args, 10_000, env);
+    if (result.status !== 0) throw new Error(result.stderr?.toString());
+    return result.stdout.toString().trim();
+  };
+  const commit = (file: string, contents: string) => {
+    const target = path.join(repo, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, contents);
+    git('add', '--', file);
+    git('commit', '-qm', file);
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-qb', 'main');
+  const base = commit('README.md', '# Fixture\n');
+  git('checkout', '-qb', 'feature');
+  commit(CHARGE, SOURCE);
+  const reviewed = commit('src/caller.ts', 'export const caller = true;\n');
+  const run = (name: string, args: string[]) =>
+    runScriptSync(path.join(ROOT, 'bin', name), args, { cwd: repo, env, encoding: 'utf8', timeout: 30_000 });
+  const planFlags = ['--base', 'main', '--last', 'full', '--gate-tagged', '0', '--range-base', reviewed, '--adversarial-ran'];
+  const plan = (...flags: string[]) => {
+    const result = run('gstack-review-plan', [...planFlags, ...flags, '--json']);
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  const rule = (file: string, head: string) => {
+    const result = run('gstack-approvals', ['rule', '--finding', `edit:${file}`, '--head', head, '--reason', 'one-line edit after review', '--words', 'ship it with a note', '--by', 'Fixture Captain']);
+    expect(result.status, result.stderr).toBe(0);
+  };
+  return { temp, base, reviewed, commit, run, rule, planFlags, plan, cleanup: () => fs.rmSync(temp, { recursive: true, force: true }) };
+}
+
+// Value: protects=an authorization edit and its later caller fix require the full diff on the real upstream round path;
+// fails_when=the planner accepts a scoped/targeted review or the dispatcher honors a fix-only diff-base;
+// seam=gstack-review-plan and gstack-review-dispatch; no_claim=what the readers find.
+test('a protected fix gets a full pass even when the dispatcher is given a fix-only base', () => {
+  const f = fixture();
+  try {
+    f.commit(AUTH, 'export const authorized = true;\n');
+    f.commit('src/caller.ts', 'export const caller = false;\n');
+    expect(f.plan('--pass', '1', '--fixed-below')).toMatchObject({ risky_full_review: true, depth: 'full', next: { step: 'full' } });
+    const out = path.join(f.temp, 'pass');
+    const dispatch = f.run('gstack-review-dispatch', ['pass', '--base', 'main', '--pass', 'fix', '--out', out, '--diff-base', f.reviewed, '--', ...f.planFlags, '--pass', '1', '--fixed-below']);
+    expect(dispatch.status, dispatch.stderr).toBe(0);
+    expect(readManifest(path.join(out, 'pass-manifest.json')).diff_base).toBe(f.base);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// Value: protects=post-review approval or a ruled note cannot clear an auth edit after the final round;
+// fails_when=the same targeted-only outcome covers an ordinary money edit and an auth edit;
+// seam=gstack-review-plan --post-review and the real ruling command; no_claim=receipt generation.
+test('a ruling keeps the targeted path for ordinary edits and cannot clear a protected edit', () => {
+  for (const protectedPath of [false, true]) {
+    const f = fixture();
+    try {
+      const file = protectedPath ? AUTH : CHARGE;
+      const head = f.commit(file, protectedPath ? 'export const authorized = true;\n' : SOURCE.replace('25', '30'));
+      if (protectedPath) expect(f.plan('--post-review', '--pass', '1')).toMatchObject({ risky_full_review: true, depth: 'full', next: { step: 'full' } });
+      f.rule(file, head);
+      const plan = f.plan('--post-review', '--pass', '3');
+      if (protectedPath) expect(plan).toMatchObject({ risky_full_review: true, next: { step: 'stop', reason: expect.stringContaining('full re-review required') }, dispatches: [] });
+      else expect(plan).toMatchObject({ next: { step: 'targeted' }, dispatches: [expect.objectContaining({ role: 'targeted' })] });
+    } finally {
+      f.cleanup();
+    }
+  }
+});

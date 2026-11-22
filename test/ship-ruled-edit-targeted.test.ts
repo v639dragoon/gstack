@@ -41,7 +41,7 @@ function shipped(edit: Record<string, string | null>, atPass: Record<string, str
   };
   const log = fs.readFileSync(path.join(repo.work, 'CHANGELOG.md'), 'utf8');
   repo.git('checkout', '-q', '-b', 'feat');
-  const passHead = write({ ...atPass, 'src/billing.ts': MONEY_CODE, 'src/util.ts': UTIL, 'CHANGELOG.md': log.replace('## [1.2.3.0]', '## [Unreleased]\n\n- charge() caps spend\n\n## [1.2.3.0]') }, 'feat');
+  const passHead = write({ ...atPass, 'src/charge.ts': MONEY_CODE, 'src/util.ts': UTIL, 'CHANGELOG.md': log.replace('## [1.2.3.0]', '## [Unreleased]\n\n- charge() caps spend\n\n## [1.2.3.0]') }, 'feat');
   write({ VERSION: '1.2.4.0\n', 'CHANGELOG.md': log.replace('## [1.2.3.0]', '## [1.2.4.0] - 2026-11-27\n\n- charge() caps spend\n\n## [1.2.3.0]') }, 'release stamps');
   const head = write(edit, 'edit after the read-only final review');
   return { repo, passHead, head };
@@ -92,9 +92,9 @@ describe('a Captain-ruled edit after the read-only final review (HARN-1)', () =>
   //   and the old record never carries it; fails_when=the plan stops for a new full review, or the receipt binds the record read
   //   before the money edit; seam=bin/gstack-review-plan and parseReviewTargeted
   test('a ruled edit in money code: one targeted reader on HEAD, and the earlier record does not carry', () => {
-    const { repo, passHead, head } = shipped({ 'src/billing.ts': MONEY_CODE.replace('25', '30') });
+    const { repo, passHead, head } = shipped({ 'src/charge.ts': MONEY_CODE.replace('25', '30') });
     const ran = patchAt(repo, passHead);
-    expect(rule(repo, 'src/billing.ts', head).status).toBe(0);
+    expect(rule(repo, 'src/charge.ts', head).status).toBe(0);
     const p = plan(repo, ['--range-base', passHead, '--targeted-ran', ran]);
     expect(p.status, p.stderr).toBe(0);
     expect(next(p.stdout)).toStartWith('NEXT: targeted (the loop is done and every edit since --range-base is ruled a note');
@@ -120,9 +120,9 @@ describe('a Captain-ruled edit after the read-only final review (HARN-1)', () =>
   //   refuses the record read before it, so plan and receipt agree (GSTA-883 ruled note on #4862); fails_when=the plan dispatches
   //   the targeted reader while write binds the old record through the ruling; seam=ruledChangeSince and targetedDelta
   test('a ruled docs edit that adds a money claim: the plan reads it fresh and the receipt refuses the old record', () => {
-    const { repo, passHead, head } = shipped({ 'docs/billing.md': '# Billing\n\ncharge() now caps spend at 30 USD per run.\n' });
+    const { repo, passHead, head } = shipped({ 'docs/charges.md': '# Billing\n\ncharge() now caps spend at 30 USD per run.\n' });
     const ran = patchAt(repo, passHead);
-    expect(rule(repo, 'docs/billing.md', head).status).toBe(0);
+    expect(rule(repo, 'docs/charges.md', head).status).toBe(0);
     const p = plan(repo, ['--range-base', passHead, '--targeted-ran', ran]);
     expect(p.status, p.stderr).toBe(0);
     expect(next(p.stdout)).toStartWith('NEXT: targeted (');
@@ -176,10 +176,10 @@ describe('a ruled deletion or rename after the read-only final review (GST-4139)
   });
 
   test('a ruled deletion of money code names money: one targeted reader on HEAD, and the old record does not carry', () => {
-    const { repo, passHead, head } = shipped({ 'src/legacy-billing.ts': null }, { 'src/legacy-billing.ts': LEGACY_BILLING });
+    const { repo, passHead, head } = shipped({ 'src/legacy-charge.ts': null }, { 'src/legacy-charge.ts': LEGACY_BILLING });
     useRepo(repo);
     const ran = patchAt(repo, passHead);
-    expect(rule(repo, 'src/legacy-billing.ts', head).status).toBe(0);
+    expect(rule(repo, 'src/legacy-charge.ts', head).status).toBe(0);
     expect(targetedClassesSince(repo.work, passHead, head, 'main')).toEqual(['money']);
     const p = plan(repo, ['--range-base', passHead, '--targeted-ran', ran]);
     expect(p.stdout).toContain(`FIX_RANGE: runtime_lines=0 base=${passHead} ruled=1`);
