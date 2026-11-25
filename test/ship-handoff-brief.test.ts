@@ -31,23 +31,23 @@ describe('the handoff brief names only the segment\'s sections', () => {
   test('Steps 9-11.5: the step list plus review-army and adversarial only', () => {
     const read = readSection(briefFor('9', '11.5'));
     expect(read).toContain("ship/SKILL.md's step list");
-    for (const s of ['review-army.md', 'adversarial.md', 'budget-handoff.md']) expect(read).toContain(s);
+    for (const s of ['governor.md', 'review-army.md', 'adversarial.md', 'budget-handoff.md']) expect(read).toContain(s);
     for (const s of ['test-coverage.md', 'plan-completion.md', 'changelog.md', 'documentation.md', 'pr-body.md', 'capy-pr.md', 'tests.md']) expect(read).not.toContain(s);
     expect(read).toMatch(/Never read ship\/sections\/preamble\.md in full or docs\/ship-budget\.md/);
   });
 
   test('Steps 12-22: the step list plus changelog, documentation, pr-body and capy-pr', () => {
     const read = readSection(briefFor('12', '22'));
-    for (const s of ['changelog.md', 'documentation.md', 'pr-body.md', 'capy-pr.md', 'budget-handoff.md']) expect(read).toContain(s);
+    for (const s of ['changelog.md', 'documentation.md', 'governor.md', 'pr-body.md', 'capy-pr.md', 'budget-handoff.md']) expect(read).toContain(s);
     for (const s of ['test-coverage.md', 'plan-completion.md', 'review-army.md', 'adversarial.md']) expect(read).not.toContain(s);
     expect(read).toMatch(/Never read ship\/sections\/preamble\.md in full or docs\/ship-budget\.md/);
   });
 
   test('a grandchild segment names only the sections of its own steps', () => {
     expect(segmentSections('0.9', '0.9')).toEqual(['preflight']);
-    expect(segmentSections('9', '11.5')).toEqual(['review-army', 'adversarial', 'release-prep']);
+    expect(segmentSections('9', '11.5')).toEqual(['governor', 'review-army', 'adversarial', 'release-prep']);
     expect(segmentSections('19', '22')).toEqual(['pr-body', 'capy-pr', 'verify-and-push']);
-    expect(segmentSections('0.9', '22')).toEqual(['preflight', 'tests', 'greptile-early', 'test-coverage', 'plan-completion', 'review-army', 'adversarial', 'release-prep', 'changelog', 'documentation', 'verify-and-push', 'pr-body', 'capy-pr']);
+    expect(segmentSections('0.9', '22')).toEqual(['preflight', 'governor', 'tests', 'greptile-early', 'test-coverage', 'plan-completion', 'review-army', 'adversarial', 'release-prep', 'changelog', 'documentation', 'verify-and-push', 'pr-body', 'capy-pr']);
   });
 
   test('a Step 0.9-only handoff includes ship/sections/preflight.md and Steps 0-3 skeleton lines', () => {
