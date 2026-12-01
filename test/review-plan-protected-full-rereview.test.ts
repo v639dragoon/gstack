@@ -116,3 +116,24 @@ test('Step 16 routes a ruled protected edit to the existing full-review stop', (
     f.cleanup();
   }
 });
+
+// Value: protects=a Step 9 repeat that carries a ruled edit to a protected path still plans review of it;
+// fails_when=a ruling turns an auth edit into a note when no --fixed-* or --post-review flag holds;
+// seam=gstack-review-plan with the real gstack-approvals ruling; no_claim=Step 16 or the dispatcher.
+test('a ruled protected edit in a Step 9 repeat is never planned as a note', () => {
+  for (const protectedPath of [false, true]) {
+    const f = fixture();
+    try {
+      const file = protectedPath ? AUTH : CHARGE;
+      const head = f.commit(file, protectedPath ? 'export const authorized = true;\n' : SOURCE.replace('25', '30'));
+      f.rule(file, head);
+      const plan = f.plan('--pass', '2');
+      if (protectedPath) {
+        expect(plan).toMatchObject({ depth: 'full', next: { step: 'full', readOnly: true } });
+        expect(plan.next.reason).not.toContain('ruled a note');
+      } else expect(plan).toMatchObject({ next: { step: 'targeted', reason: expect.stringContaining('ruled a note') } });
+    } finally {
+      f.cleanup();
+    }
+  }
+});
