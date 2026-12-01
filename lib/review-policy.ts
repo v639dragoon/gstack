@@ -1,7 +1,7 @@
 /** Opt-in review policy. Omitted/invalid switches preserve upstream defaults. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './spawn-sync';
 
 export const globToRe = (g: string) => new RegExp('^' + g
   .replace(/[.+^${}()|[\]\\]/g, '\\$&')

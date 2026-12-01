@@ -1,7 +1,7 @@
 /** Governor data carried by upstream review packets; never a second packet format. */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './spawn-sync';
 import { runScriptSync } from './script-invocation';
 import { resolveStateRoot } from './state-root';
 

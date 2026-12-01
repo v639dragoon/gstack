@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
+import { spawnSync } from '../lib/spawn-sync';
 const args = process.argv.slice(2),
   id = args[0],
   project = process.env.GSTACK_REPORT_PROJECT_DIR!,

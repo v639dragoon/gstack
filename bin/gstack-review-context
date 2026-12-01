@@ -3,7 +3,7 @@
 import * as path from 'node:path';
 import { runScriptSync } from '../lib/script-invocation';
 import { governorProject, loadGovernorContext } from '../lib/review-governor-packet';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../lib/spawn-sync';
 const [id, base, ...rest] = process.argv.slice(2);
 const binDir = path.dirname(Bun.fileURLToPath(import.meta.url));
 if (!id || !base) { console.error('gstack-review-context: run id and base required'); process.exitCode = 2; }

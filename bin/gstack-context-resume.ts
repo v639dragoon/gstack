@@ -1,7 +1,7 @@
 import { resolveStateRoot } from '../lib/state-root';
 import * as fs from 'fs';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
+import { spawnSync } from '../lib/spawn-sync';
 import { runScriptSync } from '../lib/script-invocation';
 /**
  * gstack-context-resume — SessionStart hook (matcher: compact|resume|clear).

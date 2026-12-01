@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'node:crypto';
-import { spawnSync } from 'child_process';
+import { spawnSync } from '../lib/spawn-sync';
 import { wtreeFingerprint } from '../lib/script-invocation';
 import { policyFlags, FLAG_NAMES, surfaceFlags, readPolicy, globs, DEFAULT_ENV_SURFACES, DEFAULT_TEST_GLOBS, auditReusable, gitRead, nonCodeReviewDelta, riskyReviewSince } from '../lib/review-policy';
 
