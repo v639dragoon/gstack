@@ -149,7 +149,7 @@ if (rec.effort_source === 'user-override' && !(typeof rec.effort_reason === 'str
 if (((rec.effort === 'xhigh' || rec.effort === 'ultra') || (rec.effort === 'max' && !['default', 'env', 'config', 'request'].includes(rec.effort_source))) && rec.effort_source !== 'user-override') {
   fail('effort \"' + rec.effort + '\" requires effort_source \"user-override\" with a recorded effort_reason');
 }
-// Astra models (including gpt-6-astra and gpt-6.2-astra, with or without a
+// Astra models (any id matching /astra/i, with or without a
 // provider prefix) outside the routed C/D review slots are Lead assignments that
 // replace an existing worker or reviewer. The reason travels with the record
 // (dohma ruling 2026-09-04). HIGH on Astra needs a specific complexity
