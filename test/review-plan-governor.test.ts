@@ -268,3 +268,45 @@ for (const model of [undefined, {model_id: 'anthropic/claude-opus-5-5'}, {model_
     expect(created).toBe(accepted ? 1 : 0);
   } finally {f.cleanup();}
 });
+
+// Value: protects=one governor attempt covers every slice of the strict reader;
+// fails_when=the first slice settles the whole gate or a later slice starts a new attempt;
+// seam=the registered sent and collect dispatch callbacks; no_claim=Codex output.
+test('the split strict slot stays open until both real dispatch slices are collected', () => {
+  const f = fixture('B', { native_adversarial: false, upstream_specialists: false, codex_challenge: false, red_team_loc_trigger: false });
+  try {
+    for (const dir of ['alpha', 'beta']) {
+      fs.mkdirSync(path.join(f.repo, dir));
+      fs.writeFileSync(path.join(f.repo, dir, 'data.txt'), ('x'.repeat(120) + '\n').repeat(9000));
+    }
+    f.git('add', '.');
+    f.git('commit', '-qm', 'large branch');
+    const built = f.run('gstack-review-dispatch', ['pass', '--base', 'main', '--pass', 'sliced', '--out', f.out, '--', ...f.flags]);
+    expect(built.status, built.stderr).toBe(0);
+    const manifestPath = path.join(f.out, 'pass-manifest.json');
+    const stage = f.run('gstack-review-dispatch', ['stage', '--manifest', manifestPath, '--stage', 'voices']);
+    expect(stage.status, stage.stderr).toBe(0);
+    const manifest = readManifest(manifestPath);
+    const readers = manifest.readers.filter(reader => reader.role === 'codex-structured');
+    expect(readers.map(reader => reader.reader)).toEqual(['codex-structured#1/2', 'codex-structured#2/2']);
+    const accounting = path.join(f.env.GSTACK_STATE_ROOT, 'projects/fixture/budgets/integration.ledger.jsonl');
+    const records = () => readLedger(accounting).filter(row => row.gate === 'codex-structured');
+    const seenDiffs = new Set<string>();
+    for (const [index, reader] of readers.entries()) {
+      const args = ['--ledger', manifest.ledger, '--role', 'codex-structured', '--slice', String(index + 1) + '/2'];
+      const render = readLedger(manifest.ledger).find(row => row.event === 'rendered' && row.reader === reader.reader);
+      seenDiffs.add((render!.payload as { file: string }).file);
+      const sent = f.run('gstack-review-dispatch', ['sent', ...args, '--sent', reader.file!]);
+      expect(sent.status, sent.stderr).toBe(0);
+      const output = path.join(f.out, 'slice-' + index + '.out');
+      fs.writeFileSync(output, 'REVIEWED_TREE: ' + reader.tree + '\nNO FINDINGS\nRecommendation: proceed because no exploitable finding.\n');
+      const collected = f.run('gstack-review-dispatch', ['collect', ...args, '--output', output, '--merged', manifest.merged]);
+      expect(collected.status, collected.stderr).toBe(0);
+      expect(records().filter(row => row.record_type === 'dispatch')).toHaveLength(1);
+      expect(records().filter(row => row.record_type === 'verdict')).toHaveLength(index);
+    }
+    expect(seenDiffs.size).toBe(2);
+  } finally {
+    f.cleanup();
+  }
+});

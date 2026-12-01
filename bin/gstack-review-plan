@@ -260,11 +260,17 @@ function main(): number {
   const ran = !['uncommitted', 'none'].includes(patch) && flag('--targeted-ran') === patch;
   const postReview = has('--post-review');
   const fixedPost = !ruledAll && postReview && pass > 0;
-  let plan: GovernorReviewPlan = planReview({
+  const planInput: Parameters<typeof planReview>[0] = {
     ...collected, ...exclusionInput, ...riskPaths, declared: declared as RiskClass[], shape: { panel: review.panel, readerModel: review.reader_model, platform: review.platform, head, platformReview: platform?.ok ? platform.review : null }, scope, gateTagged, targeted: { classes: targeted.classes, ran }, numbers: scanNumbers(kept(added)), force, gated: list('--gated'), floor: riskyRepeat ? 'full' : floor, tiers: auditEffort !== 'host',
-    criticalFound: has('--critical-found'), adversarialRan: has('--adversarial-ran'), riskyFullReview: riskyRepeat, reviewedNumbers: flag('--reviewed-numbers'),
+    criticalFound: has('--critical-found'), adversarialRan: has('--adversarial-ran'), reviewedNumbers: flag('--reviewed-numbers'),
     history: { priorRounds, priorFull, fullPasses: pass, last, fixedBlocking: !ruledAll && has('--fixed-blocking'), fixedBelow: !ruledAll && (has('--fixed-below') || fixedPost), blockingOpen: has('--blocking-open'), touchedGate: riskyRepeat || !ruledAll && (has('--touched-gate') || !!fixRange?.touched_gate || fixedPost), pass1Depth, rangeRuntimeLines: fixRange?.runtime_lines, postReview },
-  });
+  };
+  let plan: GovernorReviewPlan = planReview(planInput);
+  // At the cap, keep the caller’s Step 11 completion when the table decides
+  // between voices and stop. Only a full protected repeat needs fresh voices.
+  if (riskyRepeat && planInput.adversarialRan && plan.next.step === 'full') {
+    plan = planReview({ ...planInput, adversarialRan: false });
+  }
   if (ruledAll) plan.next.reason = `every edit since --range-base is ruled a note (RULED_EDIT), so the range plans as no fix (docs/ship-policy.md#ruled-edits): ${plan.next.reason}`;
   if (fixedPost) plan.next.reason = `edits after the review bound (Step 16 stage 2.1) plan as a fix to a gate-class path, never a note: ${plan.next.reason}`;
   if (postReview && plan.next.step === 'stop' && !riskyRepeat) {

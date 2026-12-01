@@ -260,7 +260,10 @@ function renderRole(role: BriefRole, slots: Slots, t: SectionTexts): string {
       try { return `${targetedBrief(need(slots, 'brief'), classes)}\n\n${merged}\n\nApply the targeted brief above (${need(slots, 'checklist')}: ${classes.join(', ')}) in the same read; your reply is this diff's targeted pass.`; } catch (e) { throw e instanceof BriefError ? e : new BriefError((e as Error).message); }
     }
     case 'codex-structured': {
-      const head = [STRUCTURED_INSTRUCTIONS, ...(slots.policy_exclude ? [`Selection: git diff ${diffBase} -- . ${slots.policy_exclude}`, ''] : []), '', '## Findings contract', STRUCTURED_CONTRACT, '', ...(slots.disclosure ? [slots.disclosure, ''] : []), `## Branch diff (git diff ${diffBase})`];
+      const selection = slots.slice ? [`Selection: \`git diff ${diffBase} -- ${need(slots, 'slice_items')}\``, '']
+        : slots.policy_exclude ? [`Selection: git diff ${diffBase} -- . ${slots.policy_exclude}`, ''] : [];
+      const heading = slots.slice ? '## Supplied branch diff' : `## Branch diff (git diff ${diffBase})`;
+      const head = [STRUCTURED_INSTRUCTIONS, ...selection, '', '## Findings contract', STRUCTURED_CONTRACT, '', ...(slots.disclosure ? [slots.disclosure, ''] : []), heading];
       if (slots.diff_file) return [...head, `Read the supplied branch diff at ${slots.diff_file} (${need(slots, 'diff_bytes')} bytes, sha256 ${need(slots, 'diff_sha256')}).`, ...(slots.diff_slice ? [slots.diff_slice] : [])].join('\n');
       const fit = fitInlineDiff((slots.diff ?? '').trim(), CODEX_INPUT_MAX_CHARS - INLINE_DIFF_RESERVE_CHARS);
       return [...head, FENCE + 'diff', fit.diff, FENCE, ...omittedSection(fit, diffBase)].join('\n');

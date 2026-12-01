@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { readManifest } from '../lib/review-pass';
 import { runScriptSync } from '../lib/script-invocation';
 import { gitArgvIn } from './helpers/scratch-repo';
+import { lineOf, RELEASE, shipFixture } from './helpers/ship-bin-fixture';
 
 const ROOT = path.join(import.meta.dir, '..');
 const AUTH = 'lib/auth/access.ts';
@@ -77,13 +78,41 @@ test('a ruling keeps the targeted path for ordinary edits and cannot clear a pro
     try {
       const file = protectedPath ? AUTH : CHARGE;
       const head = f.commit(file, protectedPath ? 'export const authorized = true;\n' : SOURCE.replace('25', '30'));
-      if (protectedPath) expect(f.plan('--post-review', '--pass', '1')).toMatchObject({ risky_full_review: true, depth: 'full', next: { step: 'full' } });
+      const approved = protectedPath ? f.plan('--post-review', '--pass', '1') : undefined;
       f.rule(file, head);
       const plan = f.plan('--post-review', '--pass', '3');
-      if (protectedPath) expect(plan).toMatchObject({ risky_full_review: true, next: { step: 'stop', reason: expect.stringContaining('full re-review required') }, dispatches: [] });
-      else expect(plan).toMatchObject({ next: { step: 'targeted' }, dispatches: [expect.objectContaining({ role: 'targeted' })] });
+      if (protectedPath) {
+        expect(plan.next.step).toBe('stop');
+        expect(plan).toMatchObject({ risky_full_review: true, next: { reason: expect.stringContaining('full re-review required') }, dispatches: [] });
+        expect(approved).toMatchObject({ risky_full_review: true, depth: 'full', next: { step: 'full' } });
+      } else expect(plan).toMatchObject({ next: { step: 'targeted' }, dispatches: [expect.objectContaining({ role: 'targeted' })] });
     } finally {
       f.cleanup();
     }
+  }
+});
+
+// Value: protects=Step 16 applies the full-review floor to ruled authorization edits;
+// fails_when=a ruling turns the path into a note that can carry the prior review;
+// seam=gstack-ship-release finish with real gstack-approvals ruling; no_claim=receipt generation.
+test('Step 16 routes a ruled protected edit to the existing full-review stop', () => {
+  const f = shipFixture({ [AUTH]: 'export const authorized = true;\n' });
+  try {
+    const env = { GSTACK_APPROVALS_DIR: path.join(f.root, 'approvals'), GSTACK_APPROVALS_MIRROR: '0' };
+    const run = (name: string, args: string[]) => f.run(path.join(ROOT, 'bin', name), args, env);
+    const reviewed = run('gstack-wtree', []).stdout.trim();
+    const reviewedBase = f.git('merge-base', 'origin/main', 'HEAD').stdout.trim();
+    const post = path.join(f.root, 'post.json');
+    expect(run('gstack-docs-candidate', ['snapshot', '--out', post, '--audit-id', 'a1', '--mode', 'edit', '--base', 'main', '--docs', 'README.md']).status).toBe(0);
+    f.write({ [AUTH]: 'export const authorized = false;\n' });
+    f.commit('late authorization edit');
+    const head = f.git('rev-parse', 'HEAD').stdout.trim();
+    expect(run('gstack-approvals', ['rule', '--finding', `edit:${AUTH}`, '--head', head, '--reason', 'approved late edit', '--words', 'ship it with a note', '--by', 'Fixture Captain']).status).toBe(0);
+    const result = f.run(RELEASE, ['finish', '--base', 'main', '--reviewed-tree', reviewed, '--reviewed-base', reviewedBase, '--docs-post', post], env);
+    expect(result.status, result.stderr).toBe(3);
+    expect(lineOf(result.stdout, 'STOP')).toStartWith(`STOP: behavior, tests or build inputs changed since review (${AUTH})`);
+    expect(result.stdout).not.toContain('RULED_EDIT:');
+  } finally {
+    f.cleanup();
   }
 });

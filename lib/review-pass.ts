@@ -280,7 +280,8 @@ export function renderStage(m: Manifest, stage: Stage, t: SectionTexts, diffFor:
     let slice: Record<string, unknown> = {};
     if (role === 'outside-voice' || role === 'codex-structured') {
       const s = sliceDiff(diffFor(r.diff_base ?? m.diff_base, r), REVIEW_DIFF_MAX_BYTES);
-      const diffFile = path.join(briefs, briefFile(role, r.name, r.slice).replace(/\.prompt\.md$/, '.diff'));
+      // Original-brief retries share the same payload path within their slice.
+      const diffFile = path.join(briefs, briefFile(role, undefined, r.slice).replace(/\.prompt\.md$/, '.diff'));
       fs.writeFileSync(diffFile, s.text, { mode: 0o600 });
       Object.assign(slots, { diff_file: diffFile, diff_bytes: String(s.bytes), diff_sha256: createHash('sha256').update(s.text).digest('hex'), ...(s.sliced ? { diff_slice: sliceNote(s, REVIEW_DIFF_MAX_BYTES) } : {}) });
       slice = { payload: { file: diffFile, sha256: slots.diff_sha256 }, ...(s.sliced ? { diff_slice: { kept: s.kept, files: s.files, bytes: s.bytes, total: s.total } } : {}) };

@@ -119,7 +119,7 @@ export function riskyReviewPaths(files: readonly string[], policy: any): string[
 
 export function riskyReviewSince(repo: string, since: string, policy: any): string[] {
   try {
-    const changed = gitRead(repo, ['diff', '--name-only', '-z', since, '--']);
+    const changed = gitRead(repo, ['diff', '--name-only', '--no-renames', '-z', since, '--']);
     const untracked = gitRead(repo, ['ls-files', '--others', '--exclude-standard', '-z']);
     return riskyReviewPaths((changed + untracked).split('\0').filter(Boolean), policy);
   } catch { return ['risky-surface:unreadable-fix-range']; }

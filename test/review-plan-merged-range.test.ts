@@ -33,10 +33,10 @@ function merged(own: Record<string, string>) {
   git('init', '-q', '-b', 'main'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't'); git('config', 'commit.gpgsign', 'false');
   commit({ 'README.md': '# x\n', 'docs/README.md': '# Docs\n\nIntro.\n', 'manifest.json': '{\n  "name": "x",\n  "files": ["src"]\n}\n', '.gstack/pregate.json': pregate(['unit']) }, 'base');
   git('checkout', '-qb', 'feat');
-  const read = commit({ 'src/billing.ts': money(25) }, 'feature');
+  const read = commit({ 'src/charge.ts': money(25) }, 'feature');
   const plan = (args: string[]) => spawnSync(path.join(BIN, 'gstack-review-plan'), ['--base', 'main', '--gate-tagged', '0', ...args], { cwd: dir, encoding: 'utf8', timeout: 60_000, env });
   const ran = JSON.parse(plan(['--json']).stdout).targeted.targeted_patch_id as string;
-  commit({ 'src/billing.ts': money(30) }, 'round 1 fix');
+  commit({ 'src/charge.ts': money(30) }, 'round 1 fix');
   git('checkout', '-q', 'main');
   commit({ 'scripts/ubicloud/bootstrap.sh': bootstrap, '.gstack/pregate.json': pregate(['unit', 'e2e', 'smoke']) }, 'main: ubicloud bootstrap');
   fs.chmodSync(path.join(dir, 'scripts/ubicloud/bootstrap.sh'), 0o755); git('add', '.'); git('commit', '-qm', 'main: executable bootstrap');
@@ -46,7 +46,7 @@ function merged(own: Record<string, string>) {
   return plan(['--pass', '1', '--last', 'full', '--fixed-below', '--range-base', read, '--targeted-ran', ran]);
 }
 const lineOf = (stdout: string, key: string) => stdout.split('\n').find(l => l.startsWith(`${key}: `)) ?? '';
-const small = { 'changelog.d/billing-cap.md': '- **Billing cap documented.**\n', 'docs/README.md': '# Docs\n\nIntro, with the billing cap.\n', 'manifest.json': '{\n  "name": "x",\n  "files": ["src", "docs"]\n}\n' };
+const small = { 'changelog.d/charge-cap.md': '- **Billing cap documented.**\n', 'docs/README.md': '# Docs\n\nIntro, with the billing cap.\n', 'manifest.json': '{\n  "name": "x",\n  "files": ["src", "docs"]\n}\n' };
 
 describe('the fix range counts only the PR\'s own change after a main merge (GST-2229, harness-evals #354)', () => {
   // Value: protects=a plain main merge since --range-base does not make gate-class content main already shipped count as the PR's

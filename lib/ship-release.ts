@@ -319,10 +319,15 @@ function route(cwd: string, base: string, reviewed: string, reviewedBase: Review
     const metadata = isMetadata(p);
     by[verdict === 'same' || verdict === 'context' ? 'base' : metadata ? 'metadata' : sides && isTestCode(p, opts.testCode) ? 'tests' : classifyPath(p, cwd) === 'docs' && !matchesAny(opts.bookkeeping, p) ? 'docs' : verdict === 'spliced' ? 'context' : 'behavior'].push(p);
   }
-  const protectedEdits = riskyReviewPaths([...by.behavior, ...by.docs, ...by.tests, ...by.context], readPolicy(cwd));
-  if (protectedEdits.length) {
-    r.stop(`protected surfaces changed since review (${short(protectedEdits)}): run gstack-review-plan --post-review for a full review of the final head (stage 2.1)`);
-    return null;
+  const reviewPolicy = readPolicy(cwd);
+  const protectedEdits: string[] = [];
+  // Keep protected edits out of the routes that can carry the previous review.
+  for (const kind of ['behavior', 'docs', 'tests', 'context'] as const) {
+    by[kind] = by[kind].filter(p => {
+      if (riskyReviewPaths([p], reviewPolicy).length === 0) return true;
+      protectedEdits.push(p);
+      return false;
+    });
   }
   const shippedTests = by.tests.filter(p => onlyShipped.has(p));
   const gated = new Set([...(gateEditedPaths(cwd, reviewed, now, by.tests.filter(p => !onlyShipped.has(p) && !baseSide.has(p))) ?? by.tests), ...(gateEditedPaths(cwd, sides?.currentBase ?? reviewed, now, shippedTests) ?? shippedTests)]);
@@ -352,6 +357,7 @@ function route(cwd: string, base: string, reviewed: string, reviewedBase: Review
   by.behavior = by.behavior.filter(p => !by.sidecar.includes(p));
   by.excluded = reviewerExcluded(cwd, base, now, parent ? [] : by.behavior, opts);
   by.behavior = by.behavior.filter(p => !by.excluded.includes(p));
+  by.behavior.push(...protectedEdits);
   r.add(`ROUTE: reviewed=${reviewed.slice(0, 12)} current=${now.slice(0, 12)} behavior=${by.behavior.length} docs=${by.docs.length} metadata=${by.metadata.length} tests=${by.tests.length} base=${sides ? by.base.length : 'unknown'} context=${by.context.length}${by.bounded.length ? ` bounded=${by.bounded.length}` : ''}${by.mechanical.length ? ` mechanical=${by.mechanical.length}` : ''}${by.sidecar.length ? ` sidecar=${by.sidecar.length}` : ''}${by.excluded.length ? ` excluded=${by.excluded.length}` : ''}`);
   for (const [p, n] of ruled) r.add(ruledEditLine(p, n));
   for (const x of refusedEdits) r.add(`RULED_EDIT_REFUSED: ${x}`);

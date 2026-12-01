@@ -201,7 +201,7 @@ function fixRangeBase(skill: string, env: NodeJS.ProcessEnv): string {
   if (typeof base !== 'string' || !HASH.test(base) || git('cat-file', '-e', `${base}^{commit}`).status !== 0) refuse('the latest pass has no resolvable commit');
   if (git('rev-parse', `${base}^{tree}`).stdout.trim() !== binding.start_wtree) refuse('the latest pass started from uncommitted content, so no commit marks what it read');
   if (git('merge-base', '--is-ancestor', base, 'HEAD').status !== 0) refuse(`${base} is not an ancestor of HEAD`);
-  const changed = git('diff', '--name-only', '-z', base, '--');
+  const changed = git('diff', '--name-only', '--no-renames', '-z', base, '--');
   const untracked = git('ls-files', '--others', '--exclude-standard', '-z');
   if (changed.status !== 0 || untracked.status !== 0) refuse('cannot classify the fix paths');
   const risky = riskyReviewPaths((changed.stdout + untracked.stdout).split('\0').filter(Boolean), readPolicy(env.GSTACK_REVIEW_REPO!));

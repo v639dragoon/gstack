@@ -9,7 +9,7 @@ import { generateAdversarialStep, generateCodexDocReview } from '../scripts/reso
 import { generateQAReview, generateQAReviewPreflight } from '../scripts/resolvers/qa';
 import { HOST_PATHS, type TemplateContext } from '../scripts/resolvers/types';
 const read = (p: string) => readFileSync(join(import.meta.dir, '..', p), 'utf8');
-for (const host of ['claude', 'factory'] as const) for (const skillName of ['ship', 'review']) {
+for (const host of ['claude', 'codex', 'factory'] as const) for (const skillName of ['ship', 'review']) {
   const ctx = { skillName, host, paths: HOST_PATHS[host], tmplPath: '' } as TemplateContext;
   test(`D3 ${host}/${skillName}: each upstream trim is gated; governor slot remains unconditional`, () => {
     const overlay = generateGovernorReview(ctx);
