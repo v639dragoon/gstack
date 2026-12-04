@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { outsideVoiceCommand } from '../scripts/resolvers/outside-voice';
 import { generateGovernorStructuredBody } from '../scripts/resolvers/governor-structured';
+import { STRUCTURED_CONTRACT } from '../lib/review-governor-packet';
 import { HOST_PATHS, type TemplateContext } from '../scripts/resolvers/types';
 
 const ROOT = path.resolve(import.meta.dir, '..');
@@ -194,4 +195,15 @@ test('strict floor on a Codex host refuses the actual Codex provider before any 
   expect(result.status).toBe(78);
   expect(result.stderr).toContain('Codex outside review unavailable: harness mismatch');
   expect(result.rows).toEqual([]);
+});
+
+// Founder ruling 2026-12-03: a blocker needs a normal or plausible trigger, or a rare one that costs money, customer data or an account.
+test('the structured brief says what may block, and both rendered sections carry it', () => {
+  const bar = 'P0 and P1 stop the merge, so use them only when the diff causes the problem and either it happens on a normal path or through an ordinary mistake, retry or race a real user could hit, or, however rarely, it costs money, loses or exposes customer data, or deletes or takes over an account.';
+  expect(STRUCTURED_CONTRACT).toContain(bar);
+  expect(STRUCTURED_CONTRACT).toContain('Anything else is P2 at most');
+  expect(STRUCTURED_CONTRACT).toContain('State the trigger in the problem text of every P0 and P1.');
+  for (const file of ['review/sections/governor.md', 'ship/sections/governor-structured-slot.md']) {
+    expect(fs.readFileSync(path.join(ROOT, file), 'utf8')).toContain(bar);
+  }
 });
