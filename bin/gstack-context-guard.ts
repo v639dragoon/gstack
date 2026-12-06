@@ -1,6 +1,7 @@
 import { resolveStateRoot } from '../lib/state-root';
 import * as fs from 'fs';
 import * as path from 'path';
+import { shipInProgress } from '../lib/ship-in-progress';
 /**
  * gstack-context-guard — PostToolUse hook. Reads the session transcript's
  * latest usage, and past GSTACK_CONTEXT_WARN / GSTACK_CONTEXT_HANDOFF tokens
@@ -12,10 +13,13 @@ import * as path from 'path';
  */
 export const CONTINUITY_FIELDS =
   'objective, acceptance criteria, completed work, remaining work, decisions, current branch/worktree and commit, dirty changes, running workers, verification evidence, next action';
-export function messages(tokens: number, warn: number, handoff: number) {
+export const SHIP_FINISHES =
+  'A /ship is in progress on this checkout: finish it through its PR and final report first and do not stop or split it for context (user ruling; the context fence lets its dispatches through); the steps below come after the ship ends.';
+export function messages(tokens: number, warn: number, handoff: number, shipRunning = false) {
+  const lead = shipRunning ? `${SHIP_FINISHES} ` : '';
   return {
-    warn: `CONTEXT GUARD: ${tokens} tokens (>= ${Math.round(warn / 1000)}k). Tell the user in chat now that this session crossed ${Math.round(warn / 1000)}k and you are wrapping up (the user cannot see this warning). Refresh the task ledger now (Completed / Remaining / Current SHA / Next action) and prepare a compact checkpoint (/context-save) carrying: ${CONTINUITY_FIELDS}. Finish the current gate; plan the split at the next natural boundary.`,
-    handoff: `CONTEXT GUARD: ${tokens} tokens (>= ${Math.round(handoff / 1000)}k). Hand off now: finish the active operation safely (never kill a running worker or discard an unfinished gate result), update the ledger, then run /context-save with: ${CONTINUITY_FIELDS}. Until that checkpoint exists, gstack-context-fence asks the user's permission before any new worker, review, planning or Codex dispatch in this session. Once it is saved, ask the user to type /clear: in the cleared session the resume hook cues /context-restore.`,
+    warn: `CONTEXT GUARD: ${tokens} tokens (>= ${Math.round(warn / 1000)}k). ${lead}Tell the user in chat now that this session crossed ${Math.round(warn / 1000)}k and you are wrapping up (the user cannot see this warning). Refresh the task ledger now (Completed / Remaining / Current SHA / Next action) and prepare a compact checkpoint (/context-save) carrying: ${CONTINUITY_FIELDS}. Finish the current gate; plan the split at the next natural boundary (a /ship in progress is never a boundary: the split comes after it).`,
+    handoff: `CONTEXT GUARD: ${tokens} tokens (>= ${Math.round(handoff / 1000)}k). ${lead}Hand off now: finish the active operation safely (never kill a running worker or discard an unfinished gate result), update the ledger, then run /context-save with: ${CONTINUITY_FIELDS}. Until that checkpoint exists, gstack-context-fence asks the user's permission before any new worker, review, planning or Codex dispatch in this session. Once it is saved, ask the user to type /clear: in the cleared session the resume hook cues /context-restore.`,
   };
 }
 async function main() {
@@ -58,7 +62,8 @@ async function main() {
     if (tokens >= handoff) kind = 'handoff';
     else if (tokens >= warn) kind = 'warn';
     if (!kind) return;
-    const msg = messages(tokens, warn, handoff)[kind];
+    const cwd = typeof hook.cwd === 'string' && hook.cwd ? hook.cwd : process.cwd();
+    const msg = messages(tokens, warn, handoff, shipInProgress(cwd))[kind];
     const marker = path.join(dir, `${hook.session_id.replace(/[^a-zA-Z0-9._-]/g, '_')}.${kind}`);
     try {
       fs.writeFileSync(marker, JSON.stringify({ tokens, ts: new Date().toISOString(), kind }) + '\n', { flag: 'wx' });

@@ -7,6 +7,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
 import { decide } from '../bin/gstack-context-fence.ts';
+import { shipInProgress, SHIP_IN_PROGRESS_MS } from '../lib/ship-in-progress.ts';
 const root = join(import.meta.dir, '..'),
   fence = join(root, 'bin', 'gstack-context-fence'),
   guard = join(root, 'bin', 'gstack-context-guard'),
@@ -48,6 +49,42 @@ describe('decide (pure)', () => {
     expect(decide('Edit', { file_path: 'plan.md' }, 1000, null)).toBeNull();
     expect(decide('Write', { file_path: 'checkpoints/x.md' }, 1000, null)).toBeNull();
   });
+  test('a /ship in progress is never held past the marker (user ruling 2026-12-05)', () => {
+    for (const [tool, input] of [
+      ['Agent', {}],
+      ['Skill', { skill: 'ship' }],
+      ['Bash', { command: 'codex review --base origin/main' }],
+      ['Bash', { command: 'gstack-evidence run --label tests -- npm test' }],
+    ] as const) {
+      expect(decide(tool, input, 1000, null, true)).toBeNull();
+      expect(decide(tool, input, 1000, null, false)).toContain('CONTEXT GUARD');
+    }
+  });
+});
+function shipRecord(d: string, state: string, beatAgoMs: number) {
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: d, encoding: 'utf8', timeout: 30_000 }).stdout.trim();
+  const file = join(d, spawnSync('git', ['rev-parse', '--git-path', 'gstack-ship-run'], { cwd: d, encoding: 'utf8', timeout: 30_000 }).stdout.trim());
+  const at = new Date(Date.now() - beatAgoMs).toISOString();
+  writeFileSync(file, JSON.stringify({ v: 1, run: 'sess1', state, head, started_at: at, beat_at: at }) + '\n');
+}
+describe('shipInProgress', () => {
+  test('open or stopped and beat within the bound; finished, abandoned, stale, legacy and missing are not', () => {
+    const d = repo();
+    expect(shipInProgress(d)).toBe(false);
+    shipRecord(d, 'open', 60_000);
+    expect(shipInProgress(d)).toBe(true);
+    shipRecord(d, 'stopped', 60_000);
+    expect(shipInProgress(d)).toBe(true);
+    shipRecord(d, 'open', SHIP_IN_PROGRESS_MS + 60_000);
+    expect(shipInProgress(d)).toBe(false);
+    for (const state of ['finished', 'abandoned']) {
+      shipRecord(d, state, 60_000);
+      expect(shipInProgress(d)).toBe(false);
+    }
+    writeFileSync(join(d, '.git', 'gstack-ship-run'), 'sess1\n');
+    expect(shipInProgress(d)).toBe(false);
+    expect(shipInProgress(join(tmpdir(), 'no-such-checkout-' + Date.now()))).toBe(false);
+  });
 });
 describe('fence + guard end to end', () => {
   test('guard writes a marker with the token count; fence asks until /context-save writes a checkpoint', () => {
@@ -78,5 +115,29 @@ describe('fence + guard end to end', () => {
     expect(run(fence, hook, state, d).stdout).toBe('');
     // Garbage input is silent (fail-open).
     expect(spawnSync(fence, { input: 'garbage', encoding: 'utf8', timeout: 30_000 }).stdout).toBe('');
+  });
+  test('mid-ship: the guard says finish the ship first and the fence lets its dispatches through; once it ends the fence asks again', () => {
+    const d = repo(), state = mkdtempSync(join(tmpdir(), 'fence-state-'));
+    dirs.push(state);
+    shipRecord(d, 'open', 60_000);
+    const t = join(state, 't.jsonl');
+    writeFileSync(t, JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 250, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }) + '\n');
+    const g = run(guard, { transcript_path: t, session_id: 'sess1', cwd: d }, state, d);
+    expect(g.stdout).toContain('A /ship is in progress on this checkout');
+    expect(g.stdout).toContain('Hand off now');
+    const hook = { session_id: 'sess1', cwd: d, tool_name: 'Agent', tool_input: { prompt: 'review' } };
+    expect(run(fence, hook, state, d).stdout).toBe('');
+    expect(run(fence, { ...hook, tool_name: 'Bash', tool_input: { command: 'codex exec "x" -s read-only' } }, state, d).stdout).toBe('');
+    shipRecord(d, 'finished', 0);
+    expect(run(fence, hook, state, d).stdout).toContain('"permissionDecision":"ask"');
+  });
+  test('no ship: the guard handoff message carries no ship lead', () => {
+    const d = repo(), state = mkdtempSync(join(tmpdir(), 'fence-state-'));
+    dirs.push(state);
+    const t = join(state, 't.jsonl');
+    writeFileSync(t, JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 250, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }) + '\n');
+    const g = run(guard, { transcript_path: t, session_id: 'sess2', cwd: d }, state, d);
+    expect(g.stdout).toContain('Hand off now');
+    expect(g.stdout).not.toContain('A /ship is in progress');
   });
 });

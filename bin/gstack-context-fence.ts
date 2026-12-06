@@ -2,6 +2,7 @@ import { resolveStateRoot } from '../lib/state-root';
 import * as fs from 'fs';
 import * as path from 'path';
 import { runScriptSync } from '../lib/script-invocation';
+import { shipInProgress } from '../lib/ship-in-progress';
 /**
  * gstack-context-fence — PreToolUse hook that ENFORCES the context guard's
  * handoff line. Once bin/gstack-context-guard has written the session's
@@ -13,8 +14,11 @@ import { runScriptSync } from '../lib/script-invocation';
  * $GSTACK_HOME/projects/<slug>/checkpoints/ (what /context-save writes).
  * Everything else stays allowed, so the active operation can finish, the
  * ledger can be edited and the checkpoint written; running workers are never
- * touched. Missing input or any failure is silent and allows the call
- * (fail-open, like every gstack hook).
+ * touched. A /ship run already in progress on this checkout
+ * (lib/ship-in-progress.ts) is never held: a ship finishes past the line
+ * and the handoff waits for it (user ruling 2026-12-05). Missing input or
+ * any failure is silent and allows the call (fail-open, like every gstack
+ * hook).
  */
 export const EXPENSIVE_TOOLS = ['Agent', 'Task'];
 export const EXPENSIVE_SKILLS = /^(autoplan|ship|review|plan-(ceo|eng|design|devex)-review|design-review|design-consultation|design-shotgun|spec|qa|qa-only|investigate|codex|land-and-deploy)$/;
@@ -25,8 +29,10 @@ export function decide(
   input: any,
   markerMtimeMs: number | null,
   newestCheckpointMs: number | null,
+  shipRunning = false,
 ): string | null {
   if (markerMtimeMs === null) return null;
+  if (shipRunning) return null;
   if (newestCheckpointMs !== null && newestCheckpointMs > markerMtimeMs) return null;
   let expensive = false;
   if (EXPENSIVE_TOOLS.includes(tool)) expensive = true;
@@ -77,7 +83,7 @@ async function main() {
     }).stdout;
     const slug = /^SLUG=(.+)$/m.exec(slugOut || '')?.[1]?.trim();
     const ckpt = slug ? newestCheckpoint(path.join(home, 'projects', slug, 'checkpoints')) : null;
-    const reason = decide(String(hook.tool_name ?? ''), hook.tool_input, markerMs, ckpt);
+    const reason = decide(String(hook.tool_name ?? ''), hook.tool_input, markerMs, ckpt, shipInProgress(cwd));
     if (!reason) return;
     console.log(
       JSON.stringify({
