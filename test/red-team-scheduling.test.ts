@@ -34,9 +34,10 @@ describe('Red Team scheduling (Phase 0)', () => {
     const content = fs.readFileSync(path.join(site.startsWith('.factory/') ? hostOut : ROOT, site), 'utf-8');
 
     test(`${site}: upstream activation and planned Red Team both run under D4`, () => {
-      expect(content).toContain('DISPATCH: red-team');
-      expect(content).toContain('A planned');
       const isReview = site.startsWith('review/');
+      expect(content).toContain(isReview ? 'At tier D, run the plan\'s cross-cutting reviewer' : 'DISPATCH: red-team');
+      if (isReview) expect(content).toContain('Use the reviewer key from REVIEWERS (before @) for budget dispatch, verdict and gate logging.');
+      expect(content).toContain('A planned');
       expect(content).toContain(`${isReview ? 'cross-cutting reviewer' : 'red-team'} runs even without upstream activation`);
       expect(content).toContain(`upstream-specialist:${isReview ? 'cross-cutting' : 'red-team'}`);
       expect(content).toContain('does not consume the single routed escalation');

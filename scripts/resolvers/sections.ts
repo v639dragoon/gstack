@@ -65,6 +65,8 @@ interface SectionEntry {
   scope?: 'always' | 'ui' | 'dx' | 'db' | 'perf' | 'security' | 'incident';
   /** Plan B4: a runner-profile section (the checklist) stays out of the Section index. */
   runner_only?: boolean;
+  /** The parent section already links this asset at its conditional read. */
+  linked_from_section?: boolean;
 }
 interface SectionManifest {
   skill: string;
@@ -168,7 +170,7 @@ export const SECTION_INDEX: ResolverFn = (ctx: TemplateContext, args?: string[])
     '|------|-------------------|',
   ];
   for (const s of manifest.sections) {
-    if (s.runner_only || ctx.modules?.excluded.has(`section:${skill}/${s.id}`)) continue;
+    if (s.runner_only || s.linked_from_section || ctx.modules?.excluded.has(`section:${skill}/${s.id}`)) continue;
     const reference = skill === 'qa' || skill === 'qa-only' ? sectionPath(ctx, skill, s.id) : `\`sections/${s.file}\``;
     if (skill === 'review' && s.id === 'review-army') {
       lines.push(`| Select surfaces and read QA methods | Inline in [Step 4](#step-4-critical-pass-core-review); setup and probes run in Step 4.7 |`);

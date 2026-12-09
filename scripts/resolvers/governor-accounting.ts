@@ -21,8 +21,8 @@ ${ship ? '# All later gstack-review-plan/review-dispatch pass calls carry --run-
 Carry these printed values as literals for the rest of the invocation:
 \`RUN_ID\`, \`CYCLE\`, \`TIER\`, \`SLICE_KIND\`, \`REVIEWERS\`, \`PASSES\`, \`REPAIR_CYCLES_MAX\`,
 \`COVERAGE_AUDIT\`, \`PLAN_COMPLETION\`, \`DOC_RELEASE\`,
-\`CODEX_DOC_VOICE\`, \`UPSTREAM_SPECIALISTS\`, \`UPSTREAM_STRUCTURED\`, \`ADVERSARIAL_CLAUDE\`,
-\`CODEX_CHALLENGE\`, \`RED_TEAM_LOC_TRIGGER\`, \`GREPTILE\`, \`COVERAGE_RATING\`,
+\`CODEX_DOC_VOICE\`, \`UPSTREAM_SPECIALISTS\`, \`UPSTREAM_STRUCTURED\`, \`${ship ? 'ADVERSARIAL_CLAUDE' : 'NATIVE_EDGE_CASE_AUDIT'}\`,
+\`CODEX_CHALLENGE\`, \`${ship ? 'RED_TEAM_LOC_TRIGGER' : 'CROSS_CUTTING_LOC_TRIGGER'}\`, \`GREPTILE\`, \`COVERAGE_RATING\`,
 \`AUDIT_REUSE\`, \`NON_CODE_DELTA\`, \`QA_SMOKE\`, \`DETERMINISTIC_GATES\`, \`FULL_LANES_REQUIRED\`, \`BUILD_GATE\`, \`CI_BACKSTOP\`, \`PACKET_PATH\`, \`PACKET_PATHS\`, \`CI_GREEN\`, \`REUSED\` and \`RERUN\`.
 
 \`PASSES\` is the whole-workflow accounting for this run: every AI pass it may
@@ -68,7 +68,7 @@ Routed codex-structured remains an additional Step ${ctx.skillName === 'ship' ? 
 }
 
 export function governorRedTeamAccounting(ctx: TemplateContext): string {
-  return `Register upstream activation as \`upstream-specialist:${ctx.skillName === 'ship' ? 'red-team' : 'cross-cutting'}\` unless red-team
+  return `Register upstream activation as \`upstream-specialist:${ctx.skillName === 'ship' ? 'red-team' : 'cross-cutting'}\` unless ${ctx.skillName === 'ship' ? 'red-team' : 'the cross-cutting reviewer'}
 already occupies a planned slot. Dispatch the chosen gate through review-budget
 before the ${ctx.host === 'codex' ? 'native subagent' : 'Sonnet Agent'} call; record its verdict and gate row afterward. A planned
 ${ctx.skillName === 'ship' ? 'red-team' : 'cross-cutting reviewer'} runs even without upstream activation. Upstream-required activation is
@@ -99,8 +99,8 @@ manifest; if none this run, run \`gstack-diff-manifest <base>\` now).
 stderr (read before cleanup); omit \`tokens\` when unavailable.
 
 \`\`\`bash
-~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"{ship|review}","gate":"adversarial-claude","trigger":"always-on","started_at":"{dispatch ts}","ended_at":"{completion ts}","model":"${ctx.host === 'codex' ? '{observed model|codex-subagent}' : 'claude-subagent'}","effort":null,"verdict":"{clean|issues_found|error}","fix_cycle":{N},"rerun_cause":{null|"fix-loop"},"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
-~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"{ship|review}","gate":"codex-adversarial","trigger":"CODEX_MODE=ready","started_at":"{dispatch ts}","ended_at":"{completion ts}","model":"codex","effort":"{EFFECTIVE_EFFORT}","effort_source":"{EFFECTIVE_EFFORT_SOURCE}","effort_reason":"{EFFECTIVE_EFFORT_REASON}","tokens":{"total":{N},"source":"codex-stderr"},"verdict":"{clean|issues_found|timeout|error}","fix_cycle":{N},"rerun_cause":{null|"fix-loop"},"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
+~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"{ship|review}","gate":"${ctx.skillName === 'ship' ? 'adversarial-claude' : 'claude-edge-case-audit'}","trigger":"always-on","started_at":"{dispatch ts}","ended_at":"{completion ts}","model":"${ctx.host === 'codex' ? '{observed model|codex-subagent}' : 'claude-subagent'}","effort":null,"verdict":"{clean|issues_found|error}","fix_cycle":{N},"rerun_cause":{null|"fix-loop"},"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
+~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"{ship|review}","gate":"${ctx.skillName === 'ship' ? 'codex-adversarial' : 'codex-edge-case-audit'}","trigger":"CODEX_MODE=ready","started_at":"{dispatch ts}","ended_at":"{completion ts}","model":"codex","effort":"{EFFECTIVE_EFFORT}","effort_source":"{EFFECTIVE_EFFORT_SOURCE}","effort_reason":"{EFFECTIVE_EFFORT_REASON}","tokens":{"total":{N},"source":"codex-stderr"},"verdict":"{clean|issues_found|timeout|error}","fix_cycle":{N},"rerun_cause":{null|"fix-loop"},"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
 ~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"{ship|review}","gate":"codex-structured","trigger":"DIFF_TOTAL={N}>=200","started_at":"{dispatch ts}","ended_at":"{completion ts}","model":"codex","effort":"{EFFECTIVE_EFFORT}","effort_source":"{EFFECTIVE_EFFORT_SOURCE}","effort_reason":"{EFFECTIVE_EFFORT_REASON}","tokens":{"total":{N},"source":"codex-stderr"},"verdict":"{clean|issues_found|timeout|error}","findings":{"p1":{N}},"fix_cycle":{N},"rerun_cause":{null|"fix-loop"|"p1-gate"},"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
 \`\`\`
 
@@ -111,9 +111,10 @@ Telemetry is best-effort: failures never block.
 }
 
 export function governorNativeRegistration(ctx: TemplateContext): string {
+  const gate = ctx.skillName === 'ship' ? 'native-adversarial' : 'native-edge-case-audit';
   return `Register and dispatch the required native attempt before its ${ctx.host === 'codex' ? 'subagent' : 'Agent'} call:
-\`gstack-review-budget register-upstream "$RUN_ID" native-adversarial --cycle <n>\`,
-then \`gstack-review-budget dispatch "$RUN_ID" native-adversarial --cycle <n>\`.
+\`gstack-review-budget register-upstream "$RUN_ID" ${gate} --cycle <n>\`,
+then \`gstack-review-budget dispatch "$RUN_ID" ${gate} --cycle <n>\`.
 Registration records this upstream-required reviewer independently of routed slots.
 ${ctx.host === 'codex' ? 'Launch the native reviewer with the Codex subagent tools above.' : 'Every native call sets `subagent_type: "general-purpose"` and `model: "sonnet"`.'}
 
@@ -122,8 +123,9 @@ ${ctx.host === 'codex' ? 'Launch the native reviewer with the Codex subagent too
 
 export function governorNativeVerdict(ctx: TemplateContext): string {
   const isShip = ctx.skillName === 'ship';
-  return `Record \`gstack-review-budget verdict "$RUN_ID" native-adversarial <clean|issues_found|error|timeout> --cycle <n>\`
-and a best-effort \`gstack-gate-log\` row with gate native-adversarial, ${ctx.host === 'codex' ? 'model and effort as reported by the host,' : 'model sonnet,\neffort agent-default, effort_source routed,'} fix_cycle, rerun_cause and manifest_wtree.
+  const gate = isShip ? 'native-adversarial' : 'native-edge-case-audit';
+  return `Record \`gstack-review-budget verdict "$RUN_ID" ${gate} <clean|issues_found|error|timeout> --cycle <n>\`
+and a best-effort \`gstack-gate-log\` row with gate ${gate}, ${ctx.host === 'codex' ? 'model and effort as reported by the host,' : 'model sonnet,\neffort agent-default, effort_source routed,'} fix_cycle, rerun_cause and manifest_wtree.
 Keep its original PASS_START review-log record; Step ${isShip ? '11.5' : '5.8'} binds that native receipt.
 The upstream one-corrected-attempt recovery applies; terminal failure never certifies completion.
 

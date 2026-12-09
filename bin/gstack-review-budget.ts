@@ -146,6 +146,10 @@ const priorRunFinished = (ledger: any[], plan: any, judged: RunJudgement = {}): 
   return !!completion || cleanVerifications > 0 || no('no-completion');
 };
 
+const reviewPromptFlags = (flags: { adversarialClaude: boolean; redTeamLocTrigger: boolean }): [string, boolean][] => [
+  ['NATIVE_EDGE_CASE_AUDIT', flags.adversarialClaude],
+  ['CROSS_CUTTING_LOC_TRIGGER', flags.redTeamLocTrigger],
+];
 if (command === 'policy-flags') {
   const policy = readPolicy(repoRoot);
   const flags = policyFlags(policy);
@@ -163,6 +167,7 @@ if (command === 'policy-flags') {
   if (has('--json')) console.log(JSON.stringify({ ...flags, qaSmoke }));
   else {
     for (const [key, value] of Object.entries(flags)) console.log(`${FLAG_NAMES[key]}=${value}`);
+    for (const [key, value] of reviewPromptFlags(flags)) console.log(`${key}=${value}`);
     console.log(`QA_SMOKE=${qaSmoke}`);
   }
   process.exit(0);
@@ -452,6 +457,7 @@ if (command === 'plan') {
       ['REVIEWER_BUDGET', reviewerBudget],
       ['REVIEWERS', reviewerSpecs.join(',')],
       ...Object.entries(FLAG_NAMES).map(([key, name]) => [name, plan[key]] as [string, any]),
+      ...reviewPromptFlags(plan),
       ['QA_SMOKE', plan.qaSmoke],
       ['FULL_LANES_REQUIRED', plan.fullLanesRequired],
       ['BUILD_GATE', plan.buildGate],
@@ -498,8 +504,14 @@ function gateDisabled(p: any, gate: string): boolean {
     gate.startsWith('upstream-specialist:') && p.upstreamSpecialists === false ||
     gate === 'outside-voice:doc-release' && p.codexDocVoice === false;
 }
+// Prompt labels follow /review; persisted keys remain compatible with saved plans and receipts.
+function budgetGate(gate = ''): string {
+  if (gate === 'native-edge-case-audit') return 'native-adversarial';
+  if (gate === 'upstream-specialist:cross-cutting') return 'upstream-specialist:red-team';
+  return gate;
+}
 if (command === 'register-upstream') {
-  const [id, gate] = argv;
+  const id = argv[0], gate = budgetGate(argv[1]);
   if (!id || !gate || !/^(native-adversarial|upstream-outside:(challenge|structured)|upstream-specialist:(testing|maintainability|security|performance|data-migration|api-contract|design|simplification|state-machines|red-team|batched|fix-check|targeted))$/.test(gate))
     fail('known upstream-required reviewer gate required');
   const cycle = requestedCycle(), p = cyclePlan(loadPlan(id), cycle);
@@ -520,7 +532,7 @@ if (command === 'register-upstream') {
 
 if (command === 'dispatch') {
   const id = argv[0],
-    gate = argv[1];
+    gate = budgetGate(argv[1]);
   if (!id || !gate) fail('run id and gate required');
   const rootPlan = loadPlan(id);
   const cycle = requestedCycle();
@@ -681,7 +693,7 @@ if (command === 'dispatch') {
 
 if (command === 'verdict') {
   const id = argv[0],
-    gate = argv[1],
+    gate = budgetGate(argv[1]),
     verdict = argv[2];
   if (!id || !gate || !['clean', 'issues_found', 'error', 'timeout'].includes(verdict || ''))
     fail('run id, gate, and valid verdict required');

@@ -14,13 +14,16 @@ for (const host of ['claude', 'codex', 'factory'] as const) for (const skillName
   test(`D3 ${host}/${skillName}: each upstream trim is gated; governor slot remains unconditional`, () => {
     const overlay = generateGovernorReview(ctx);
     const army = generateReviewArmy(ctx) + overlay, adv = generateAdversarialStep(ctx) + overlay;
-    for (const flag of ['UPSTREAM_SPECIALISTS', 'RED_TEAM_LOC_TRIGGER', 'ADVERSARIAL_CLAUDE', 'CODEX_CHALLENGE', 'UPSTREAM_STRUCTURED'])
+    const [nativeFlag, locFlag] = skillName === 'ship'
+      ? ['ADVERSARIAL_CLAUDE', 'RED_TEAM_LOC_TRIGGER']
+      : ['NATIVE_EDGE_CASE_AUDIT', 'CROSS_CUTTING_LOC_TRIGGER'];
+    for (const flag of ['UPSTREAM_SPECIALISTS', locFlag, nativeFlag, 'CODEX_CHALLENGE', 'UPSTREAM_STRUCTURED'])
       expect(army + adv).toContain(`\`${flag}=false\``);
     expect(army).toContain('dispatch only governor-planned');
     const slot = adv.slice(adv.indexOf('### Governor codex-structured slot'));
     expect(slot).toContain('Run this additional slot only when codex-structured is planned');
     expect(slot).not.toContain('UPSTREAM_STRUCTURED=false');
-    expect(army).toContain('`ADVERSARIAL_CLAUDE`');
+    expect(army).toContain('`' + nativeFlag + '`');
     expect(army).toContain('`UPSTREAM_STRUCTURED`');
     expect(army).toContain('`FULL_LANES_REQUIRED`');
   });
@@ -63,7 +66,7 @@ test('D3 binding, doc skip and Local/Full lanes are explicit in final acceptance
   const release = read('ship/sections/release-prep.md.tmpl');
   const binding = release.slice(release.indexOf('## Step 11.5:'), release.indexOf('## Step 12:'));
   expect(binding).toContain('`ADVERSARIAL_CLAUDE=false`'); expect(binding).toContain('core and governor');
-  expect(read('review/sections/full-workflow.md.tmpl')).toContain('When `ADVERSARIAL_CLAUDE=false`');
+  expect(read('review/sections/full-workflow.md.tmpl')).toContain('When `NATIVE_EDGE_CASE_AUDIT=false`');
   for (const text of [ship, pr]) expect(text).toContain('Documentation: skipped (tier A/B, no doc-impact)');
   const tests = read('ship/sections/tests.md.tmpl'); expect(tests).toContain('Local lanes'); expect(tests).toContain('Full lanes');
   expect(tests).toContain('`FULL_LANES_REQUIRED=false`');

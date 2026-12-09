@@ -58,7 +58,7 @@ structured P1 decision. Record all of them separately.
 Before the structured review, run the shared Codex preflight. Nested Codex
 sessions must refuse another Codex spawn and retain missing coverage:
 
-${outsideVoicePreflight(codexProvider, { disabledBehavior: 'codex-only' })}
+${outsideVoicePreflight(codexProvider, { disabledBehavior: 'codex-only', nativePassName: ctx.skillName === 'review' ? 'edge-case audit' : undefined })}
 
 Carry the plan's non-negative integer \`CYCLE\` into each later block; the budget bin validates it.
 
@@ -164,7 +164,7 @@ Gate telemetry retains tokens (from the \`tokens used\` line in
 stderr when present), \`fix_cycle\`, \`rerun_cause\`, and \`manifest_wtree\`:
 
 \`\`\`bash
-~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"adversarial-review","timestamp":"TIMESTAMP","run_id":"{RUN_ID}","cycle":{N},"status":"STATUS","source":"codex-structured","tier":"{TIER}","gate":"GATE","model":"{CODEX_MODEL}","effort":"{EFFECTIVE_EFFORT}","effort_source":"{EFFECTIVE_EFFORT_SOURCE}","effort_reason":"{EFFECTIVE_EFFORT_REASON}","commit":"COMMIT"}'
+~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"${ctx.skillName === 'ship' ? 'adversarial-review' : 'edge-case-audit'}","timestamp":"TIMESTAMP","run_id":"{RUN_ID}","cycle":{N},"status":"STATUS","source":"codex-structured","tier":"{TIER}","gate":"GATE","model":"{CODEX_MODEL}","effort":"{EFFECTIVE_EFFORT}","effort_source":"{EFFECTIVE_EFFORT_SOURCE}","effort_reason":"{EFFECTIVE_EFFORT_REASON}","commit":"COMMIT"}'
 ~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"${ctx.skillName}","gate":"codex-structured","trigger":"review-plan","model":"{CODEX_MODEL}","model_requested":"{CODEX_MODEL_REQUESTED}","model_source":"{CODEX_MODEL_SOURCE}","model_routed":true,"model_substituted":{true|false},"model_substitution_reason":"{CODEX_MODEL_SUBSTITUTION_REASON}","effort":"{EFFECTIVE_EFFORT}","effort_source":"{EFFECTIVE_EFFORT_SOURCE}","effort_reason":"{EFFECTIVE_EFFORT_REASON}","elapsed_s":{CODEX_ELAPSED_S},"tokens":{"total":{N},"source":"codex-stderr"},"verdict":"{clean|issues_found|timeout|error}","findings":{"p1":{N}},"fix_cycle":{N},"rerun_cause":{null|"delta-verification"|"scope-expansion:{triggers}"},"manifest_wtree":"{MANIFEST_WTREE}"}' 2>/dev/null || true
 \`\`\`
 

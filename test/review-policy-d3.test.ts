@@ -200,3 +200,31 @@ test('D3 red-team LOC registration cannot override the policy; planned D red-tea
     expect(f.run('dispatch', 'run', 'red-team').status).toBe(0);
   }
 });
+
+test('review prompt labels share the legacy budget gates and policy switches', () => {
+  const off = fixture({ routing: { passes: { adversarial: false, red_team: false } } });
+  expect(JSON.parse(off.run('policy-flags', '--json').stdout)).toMatchObject({
+    adversarialClaude: false, redTeamLocTrigger: false,
+  });
+  const flags = off.run('policy-flags').stdout;
+  expect(flags).toContain('NATIVE_EDGE_CASE_AUDIT=false');
+  expect(flags).toContain('CROSS_CUTTING_LOC_TRIGGER=false');
+  const plan = off.plan('D', 0, {}, 'run', false);
+  expect(plan).toContain('NATIVE_EDGE_CASE_AUDIT=false');
+  expect(plan).toContain('CROSS_CUTTING_LOC_TRIGGER=false');
+  expect(plan).toContain('red-team@sonnet');
+  expect(off.run('register-upstream', 'run', 'native-edge-case-audit').status).toBe(2);
+  expect(off.run('register-upstream', 'run', 'upstream-specialist:cross-cutting', '--trigger', 'loc').status).toBe(2);
+  expect(off.run('dispatch', 'run', 'red-team').status).toBe(0);
+
+  const on = fixture();
+  on.plan('D');
+  for (const [label, legacy] of [
+    ['native-edge-case-audit', 'native-adversarial'],
+    ['upstream-specialist:cross-cutting', 'upstream-specialist:red-team'],
+  ]) {
+    expect(on.run('register-upstream', 'run', label).stdout).toContain(`UPSTREAM_REVIEWER=${legacy}`);
+    on.verdict(label);
+    expect(on.run('dispatch', 'run', legacy).stdout).toContain('duplicate-slot');
+  }
+}, 30_000);

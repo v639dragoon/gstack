@@ -140,6 +140,10 @@ const rec = JSON.parse(await Bun.stdin.text());
 const fail = (msg) => { console.error('gstack-gate-log: ' + msg); process.exit(1); };
 if (rec.record_type !== 'gate') fail('record_type must be \"gate\"');
 if (typeof rec.gate !== 'string' || rec.gate.length === 0) fail('missing required field: gate');
+// Keep historical gate keys on disk when /review uses its current reader labels.
+if (rec.gate === 'native-edge-case-audit') rec.gate = 'native-adversarial';
+if (rec.gate === 'claude-edge-case-audit') rec.gate = 'adversarial-claude';
+if (rec.gate === 'codex-edge-case-audit') rec.gate = 'codex-adversarial';
 if (typeof rec.run_id !== 'string' || rec.run_id.length === 0) fail('missing required field: run_id');
 if (rec.effort_source === 'user-override' && !(typeof rec.effort_reason === 'string' && rec.effort_reason.trim().length > 0)) {
   fail('effort_source \"user-override\" requires a non-empty effort_reason');

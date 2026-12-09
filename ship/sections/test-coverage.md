@@ -63,6 +63,13 @@ Generation: <allowed|audit-only>; passes used: <N> of 2. Audit-only overrides ev
 
 **Parent processing:**
 
+Use the audit worker’s diagram legend when reading its evidence.
+
+```text
+Legend: ★★★ behavior + edge + error  |  ★★ happy path  |  ★ smoke check
+[→E2E] = needs integration test  |  [→EVAL] = needs LLM eval
+```
+
 **Record the pass before anything else** (every AI pass in a ship run leaves a budget verdict and a gate row; a missing row is missing coverage, never a clean pass):
 
 ```bash
