@@ -390,7 +390,7 @@ describe('SpendTracker pricing, dedup, transient error handling and chunked reco
     }));
     expect(unset.attemptUsd()).toBeGreaterThanOrEqual(48);
 
-    const unpriced = new SpendTracker('codex', 'gpt-5.5', 0);
+    const unpriced = new SpendTracker('codex', 'gpt-5.2', 0); // dohma fork prices gpt-5.5 on purpose (production pin); use an id the fork does not price
     unpriced.ingestLine(JSON.stringify({
       type: 'turn.completed',
       usage: { input_tokens: 1_000_000, cached_input_tokens: 0, output_tokens: 1_000_000 },
