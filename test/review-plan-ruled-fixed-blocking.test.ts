@@ -1,7 +1,6 @@
 /**
- * Tests that gstack-review-plan schedules the targeted reader when every changed path
- * carries a verified edit:<path> ruling even with --fixed-blocking, and never emits a
- * contradictory SKIP: targeted-only read on a claim-bearing docs edit.
+ * Tests review planning for verified edit:<path> rulings, including the full
+ * re-review floor for protected billing paths and carryover for ordinary edits.
  */
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import * as fs from 'node:fs';
@@ -63,10 +62,9 @@ const patchAt = (repo: FixtureRepo, rev: string) => {
 const next = (stdout: string) => stdout.split('\n').find(l => l.startsWith('NEXT: ')) ?? '';
 const dispatches = (stdout: string) => stdout.split('\n').filter(l => l.startsWith('DISPATCH: '));
 
-describe('gstack-review-plan schedules targeted when all changed paths are ruled even with --fixed-blocking', () => {
-  // Value: protects=when every changed path carries a verified edit:<path> ruling, --fixed-blocking does not override ruledAll
-  //   into PR_ROUND_CAP stop or skip the targeted reader on a targeted-class edit; negative controls keep --blocking-open
-  //   and unruled edits stopping; seam=bin/gstack-review-plan history.fixedBlocking and lib/review-targeted-delta.ts ruledCarries
+describe('gstack-review-plan handles ruled edits when --fixed-blocking is set', () => {
+  // Value: protects=a ruled billing edit receives a full pass with its money reader, or stops at the cap; --blocking-open still stops
+  //   seam=bin/gstack-review-plan history.fixedBlocking and lib/review-policy.ts riskyReviewPaths
   test('ruled billing edit with --fixed-blocking plans NEXT: full; --blocking-open still stops', () => {
     const { repo, passHead, head } = shipped({ 'src/billing.ts': MONEY_CODE.replace('25', '40') });
     const ran = patchAt(repo, passHead);
