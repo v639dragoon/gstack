@@ -29,7 +29,7 @@ import { bunIsolationArgs } from './bun-isolation';
 import { checkChangelog, mergeChangelogs, parseChangelog, reheadChangelog } from './changelog-check';
 import { addWorktree, removeWorktree } from './git-worktree-lock';
 import { effectiveBump, foldIntoUnreleased, readFragments, type FragmentSet } from './changelog-fragments';
-import { releaseRefusal } from './restamp-release';
+import { releaseRefusal } from './release-stamp-preflight';
 import { type ResultCodeName } from './result-codes';
 import { runScriptSync, wtreeFingerprint } from './script-invocation';
 import {

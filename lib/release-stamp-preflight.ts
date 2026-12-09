@@ -1,8 +1,8 @@
 /**
- * restamp-release — the precondition of `gstack-restamp --release` (lib/release-stamp.ts, docs/ship-policy.md#release-stamp):
+ * release-stamp-preflight — the precondition of `gstack-restamp --release` (lib/release-stamp.ts, docs/ship-policy.md#release-stamp):
  * a release stamp runs on a clean checkout of origin/<base> under changelog_fragments, so the release PR carries only the stamp.
  */
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './spawn-sync';
 
 const git = (cwd: string, args: string[]) => (spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 60_000 }).stdout ?? '').trim();
 
