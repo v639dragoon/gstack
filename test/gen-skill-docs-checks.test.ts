@@ -76,7 +76,7 @@ describe('generator artifact and dry-run contract', () => {
       // Fork: external /review keeps upstream's inline section policy and reads its governor slot from this asset.
       ...ALL_HOST_NAMES.filter(host => host !== 'claude' && includesSkill(getHostConfig(host), 'review')).map(host => ({
         relativePath: `${getHostConfig(host).hostSubdir}/skills/gstack-review/governor-structured.md`,
-        kind: 'asset', host,
+        kind: 'asset' as const, host,
       })),
     ].sort((a, b) => a.relativePath.localeCompare(b.relativePath)));
   });

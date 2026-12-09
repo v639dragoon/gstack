@@ -44,7 +44,7 @@ describe('review governor rendered prose', () => {
     expect(text).toContain('DIFF_LINES > 200');
     expect(text).toContain('Collect and merge findings');
     expect(text).toContain('#### 8. Hand off to Fix-First');
-    expect(text).toContain('adversarial subagent (always runs)');
+    expect(text).toContain('Claude edge-case audit always runs');
     expect(text).toContain('Finish the adversarial phase');
     expect(text).toContain('upstream-specialist:<name>');
     expect(text).toContain('register-upstream "$RUN_ID" native-adversarial');
@@ -103,7 +103,7 @@ describe('review governor rendered prose', () => {
   });
 
   test('deterministic gates remain present', () => {
-    const ship = read('ship/SKILL.md') + read('ship/sections/tests.md') + read('ship/sections/test-failure-triage.md') + read('ship/sections/pr-body.md');
+    const ship = read('ship/SKILL.md') + read('ship/sections/tests.md') + read('ship/sections/test-failure-triage.md') + read('ship/sections/verify-and-push.md') + read('ship/sections/pr-body.md');
     expect(ship).toMatch(/tests fail[\s\S]{0,120}STOP|STOP[\s\S]{0,120}tests fail/i);
     expect(ship).toContain('gitleaks');
     expect(ship).toContain('gstack-post pr-create'); // D4: upstream moved scan-at-sink into the consent-aware posting binary.

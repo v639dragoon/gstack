@@ -2839,11 +2839,9 @@ describe('Codex generation (--host codex)', () => {
   });
 
   test('greptile-triage sidecar path is correct', () => {
-    const content = fs.readFileSync(path.join(AGENTS_DIR, 'gstack-review', 'SKILL.md'), 'utf-8');
-    if (content.includes('greptile-triage')) {
-      expect(content).toContain('$GSTACK_ROOT/review/greptile-triage.md');
-      expect(content).not.toContain('.agents/skills/gstack-review/greptile-triage');
-    }
+    const content = fs.readFileSync(path.join(AGENTS_DIR, 'gstack-review', 'governor-structured.md'), 'utf-8');
+    expect(content).toContain('$GSTACK_ROOT/review/greptile-triage.md');
+    expect(content).not.toContain('.agents/skills/gstack-review/greptile-triage');
   });
 
   test('all four path rewrite rules produce correct output', () => {

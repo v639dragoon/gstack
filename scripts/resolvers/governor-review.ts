@@ -21,7 +21,11 @@ Read this before the upstream review sections. Apply each instruction at its nam
 ${ctx.skillName === 'review' ? 'On single-pass-inline, follow the Manifest, plan, packet instructions below. The selector lists codex-structured under REQUIRED_REVIEWERS. Run its Structured slot and account for any governor-tier readers in the plan before finishing either review receipt. Keep the inline gate-diff, edge-case audit and upstream preflight. Keep missing structured coverage incomplete. Protected surfaces use the multi-agent route.' : ''}
 ${ctx.host === 'codex' ? `Launch each native specialist, ${crossCutting}, targeted reader and ${nativeAudit} reader with ${CODEX_SUBAGENT_DISPATCH}.` : `Every general-purpose Agent call in the review, including the batched specialist, ${crossCutting}, targeted reader and ${nativeAudit} reader, sets \`subagent_type: "general-purpose"\` and \`model: "sonnet"\`.`} The upstream effort= mapping still applies. The compact program receives an explicit Sonnet or Haiku model ID in input.models for every general-purpose reader; an absent or different model stops before launch.
 
-${generateGovernorPlanBody(ctx)}
+${generateGovernorPlanBody(ctx)}${isShip ? '' : `## Review bot comments (Step 2.5)
+
+Run \`${ctx.paths.binDir}/gstack-review-budget policy-flags <base>\`. Read \`${ctx.paths.skillRoot}/review/greptile-triage.md\` unless \`GREPTILE=false\`.
+
+`}
 
 ## Specialist dispatch (Step ${ctx.skillName === 'ship' ? '9.1' : '4.5'})
 Use the upstream plan, with governor floors and D3 filters applied before building the dispatch manifest. On /ship, every gstack-review-dispatch pass carries \`-- --run-id "$RUN_ID" --cycle "$CYCLE"\` plus the saved plan flags. One batched specialist reads the union of upstream and governor-tier checklists; its governor_gates lists every floor it must account. The compact sent/collect callbacks automatically reserve and settle every metadata-linked gate. Do not duplicate their successful verdicts. The following manual commands apply to readers launched outside that program and to terminal errors without collection. Before launching any logical reader, register each upstream-only governor_gate, then run \`gstack-review-budget dispatch "$RUN_ID" <governor_gate> --cycle "$CYCLE"\` and dispatch each governor_gates entry. Every allowed ${ctx.host === 'codex' ? 'subagent' : 'Agent'} is accounted before launch. After collect, record every gate's verdict and gate-log row. Missing or invalid output remains incomplete. Retain state-machines validation and pregate accounting.

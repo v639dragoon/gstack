@@ -2816,7 +2816,7 @@ describe('/review progressive-disclosure token budget and contract invariants', 
     }
   });
 
-  test('pure-docs stay inline while agent-prompt Markdown and mixed diffs preserve high-risk triggers', () => {
+  test('low-risk docs stay inline while protected docs, agent-prompt Markdown and mixed diffs retain high-risk triggers', () => {
     expect(isDocOnlyPath('./docs/auth.md')).toBe(true);
     expect(isDocOnlyPath('docs\\auth.md')).toBe(true);
     expect(isDocOnlyPath('README.md')).toBe(true);
@@ -2864,7 +2864,8 @@ describe('/review progressive-disclosure token budget and contract invariants', 
       });
     }
 
-    for (const p of ['docs/auth.md', './docs/auth.md', 'docs/migrations/notes.md', 'docs/api/openapi.md', 'docs/role-guide.md', 'docs/session-notes.md']) {
+    const protectedDocs = ['docs/auth.md', './docs/auth.md', 'docs/migrations/notes.md', 'docs/role-guide.md', 'docs/session-notes.md'];
+    for (const p of [...protectedDocs, 'docs/api/openapi.md', 'docs/formatting.md']) {
       const cli = spawnSync(
         process.execPath,
         [...bunIsolationArgs(), path.join(ROOT, 'bin/gstack-review-precision'), 'select', '--diff-lines', '20', '--paths', p],
@@ -2872,11 +2873,17 @@ describe('/review progressive-disclosure token budget and contract invariants', 
       );
       expect(cli.status, p).toBe(0);
       const parsed = JSON.parse(cli.stdout);
-      expect(parsed.smallLowRisk, p).toBe(true);
-      expect(parsed.reviewMode, p).toBe('single-pass-inline');
-      expect(parsed.edgeCaseAuditMode, p).toBe('inline');
-      expect(parsed.highRiskTriggers, p).toEqual([]);
-      expect(parsed.selected, p).toEqual([]);
+      if (protectedDocs.includes(p)) {
+        expect(parsed.smallLowRisk, p).toBe(false);
+        expect(parsed.reviewMode, p).toBe('multi-agent');
+        expect(parsed.highRiskTriggers, p).toContain(`risky-surface:${p.replace(/^\.\//, '')}`);
+      } else {
+        expect(parsed.smallLowRisk, p).toBe(true);
+        expect(parsed.reviewMode, p).toBe('single-pass-inline');
+        expect(parsed.edgeCaseAuditMode, p).toBe('inline');
+        expect(parsed.highRiskTriggers, p).toEqual([]);
+        expect(parsed.selected, p).toEqual([]);
+      }
     }
 
     // Agent-prompt Markdown (alone or mixed with code) must keep money/gate/concurrency high-risk routing

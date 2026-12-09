@@ -33,7 +33,6 @@ const HISTORY: readonly RegExp[] = [
 
 const ALLOWED: Record<string, { ids: readonly string[] | '*'; why: string }> = {
   'lib/pricing.ts': { ids: '*', why: 'prices runs on every model, older ones included; pricing is outside this rule' },
-  'scripts/typecheck-test-baseline.json': { ids: '*', why: 'recorded test-code type diagnostics, not a model choice' },
   'scripts/models.ts': { ids: ['gpt-5.6-sol', 'gpt-6-astra', 'claude-opus-4-7', 'claude-fable-5', 'gpt-6-sol', 'gpt-6.1-sol'], why: 'prompt-overlay names for the model a user runs, recognized, never picked (dohma fork: every Sol release maps to the Sol overlay)' },
   'scripts/resolvers/model-overlay.ts': { ids: ['gpt-5.6-sol', 'gpt-6-astra'], why: 'the Sol and Astra overlay files, read only when the user runs a model of that profile (dohma fork)' },
   'scripts/resolve-codex-generation-model.ts': { ids: ['gpt-5.6-sol', 'gpt-6-sol', 'gpt-6.1-sol'], why: 'warns a user whose Codex config names a near-miss of the Sol overlay ids (dohma fork: every Sol release maps to that overlay)' },

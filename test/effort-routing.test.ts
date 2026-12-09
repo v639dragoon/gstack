@@ -49,9 +49,10 @@ describe('effort routing (Phase 0)', () => {
   for (const site of ADVERSARIAL_SITES) {
     test(`${site}: upstream passes coexist with the plan-routed slot`, () => {
       const content = read(site) + (site.includes('gstack-ship/') || site.startsWith('ship/') ? '\n' + read(site.replace('governor.md', 'governor-structured-slot.md')) : '');
-      const upstream = read(site.replace('sections/governor.md', 'sections/adversarial.md'));
-      expect(upstream).toContain(site.includes('ship') ? 'DISPATCH: adversarial-native' : 'adversarial subagent (always runs)');
-      expect(upstream).toContain('adversarial challenge');
+      const isShip = site.includes('ship');
+      const upstream = read(site.replace('governor.md', isShip ? 'adversarial.md' : 'edge-case-audit.md'));
+      expect(upstream).toContain(isShip ? 'DISPATCH: adversarial-native' : 'edge-case audit (inline on small low-risk diffs; subagent otherwise)');
+      expect(upstream).toContain(isShip ? 'adversarial challenge' : 'defensive audit pass');
       expect(content).toContain('native-adversarial');
       const line = codexLineWith(content, 'codex exec -');
       expect(line).toContain('run-with-timeout --effort');

@@ -1285,13 +1285,14 @@ export function detectHighRiskTriggers(
   const hasLargeBackend = scopeTrue(input.scope, 'SCOPE_BACKEND') && isLargeDiff;
   const hasStateMachine = hasDirectStateMachine || (isLargeDiff && input.scope?.SCOPE_STATE_MACHINE === 'unknown');
 
-  const highRiskTriggers: string[] = [...protectedSurfaces];
+  const highRiskTriggers: string[] = [];
   if (hasAuth) highRiskTriggers.push('auth/security');
   if (hasMigrations) highRiskTriggers.push('migrations');
   if (hasApi) highRiskTriggers.push('api');
   if (hasStateMachine) highRiskTriggers.push('state-machine');
   if (hasPerf) highRiskTriggers.push('performance');
   if (hasMoneyGateConcurrency) highRiskTriggers.push('money/gate/concurrency');
+  if (highRiskTriggers.length === 0) highRiskTriggers.push(...protectedSurfaces);
 
   return {
     pureDocs,

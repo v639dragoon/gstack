@@ -27,8 +27,11 @@ for (const host of ['claude', 'codex', 'factory'] as const) for (const skillName
 }
 test('D3 pre-plan switches: Greptile and QA load manifest-free policy flags', () => {
   const review = read('review/SKILL.md.tmpl');
-  expect(review.slice(review.indexOf('## Step 2.5:'), review.indexOf('## Step 3:'))).toContain('policy-flags <base>');
-  expect(review).toContain('`GREPTILE=false`');
+  expect(review.slice(review.indexOf('## Step 2.5:'), review.indexOf('## Step 3:'))).toContain('See governor.');
+  const governor = read('review/sections/governor.md');
+  const botStep = governor.slice(governor.indexOf('## Review bot comments (Step 2.5)'), governor.indexOf('## Specialist dispatch'));
+  expect(botStep).toContain('policy-flags <base>');
+  expect(botStep).toContain('`GREPTILE=false`');
   expect(read('ship/sections/greptile.md.tmpl')).toContain('`GREPTILE=false`');
   expect(read('ship/sections/greptile-early.md.tmpl')).toContain('`GREPTILE=false`');
   const ctx = { skillName: 'review', host: 'claude', paths: HOST_PATHS.claude, tmplPath: '' } as TemplateContext;

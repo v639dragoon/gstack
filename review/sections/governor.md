@@ -42,6 +42,10 @@ If `OUTCOME_MISSING=true`, print exactly:
 
 `Outcome metadata missing — treating this slice as FINAL (full release review at tier {TIER}). Set it with: ~/.claude/skills/gstack/bin/gstack-outcome set --id <id> --slice <n> [--final] [--flag-flip]`.
 
+## Review bot comments (Step 2.5)
+
+Run `~/.claude/skills/gstack/bin/gstack-review-budget policy-flags <base>`. Read `~/.claude/skills/gstack/review/greptile-triage.md` unless `GREPTILE=false`.
+
 
 
 ## Specialist dispatch (Step 4.5)

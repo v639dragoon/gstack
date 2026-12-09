@@ -94,7 +94,6 @@ describe('gstack outside reviews use the same precedence', () => {
   });
 
   test('the strict governor slot keeps its routed default', () => {
-    const text = read('review/sections/adversarial.md');
     const strict = read('review/sections/governor.md');
     expect(strict).toContain('run-with-timeout --effort high 540 codex exec -');
     expect(strict).toContain('GSTACK_CODEX_GATE_DEFAULT="{PLAN_EFFORT}"');
