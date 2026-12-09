@@ -18,7 +18,7 @@ import { handOff, hostPublishes } from './host-publish';
 import { foldSections } from './pr-body-shape';
 import { matchesAny, type ShipPolicy } from './ship-policy';
 import { buildReceipt } from './tree-receipt';
-import { regeneratedAtBase } from '../crew/lib/version-gate-train';
+import { regeneratedAtBase } from './release-output-regeneration';
 import { bumpVersion, cmpVersion, fmtVersion, parseVersion, versionWidth } from './version-source';
 
 export const RELEASE_BRANCH = /^release\/(\d+(?:\.\d+){2,3})$/;

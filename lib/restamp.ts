@@ -29,7 +29,7 @@ import { bunIsolationArgs } from './bun-isolation';
 import { checkChangelog, mergeChangelogs, parseChangelog, reheadChangelog } from './changelog-check';
 import { addWorktree, removeWorktree } from './git-worktree-lock';
 import { effectiveBump, foldIntoUnreleased, readFragments, type FragmentSet } from './changelog-fragments';
-import { releaseRefusal } from '../crew/lib/restamp-release';
+import { releaseRefusal } from './restamp-release';
 import { type ResultCodeName } from './result-codes';
 import { runScriptSync, wtreeFingerprint } from './script-invocation';
 import {
@@ -59,7 +59,7 @@ export interface RestampOptions {
   after?: { pr: string; ref?: string }; pr?: string; expectBase?: string; expectOrder?: string[]; was?: string;
   policyFrom: 'base' | 'head'; allowRepoCommands: boolean; dryRun: boolean; now?: Date; env?: NodeJS.ProcessEnv;
   gh?: (args: string[]) => { ok: boolean; out: string }; failAfter?: string; gateWorktree?: string; baseRef?: string;
-  /** Versions at release (crew/lib/restamp-release.ts): fold every fragment on the base, from a clean checkout of it. */ release?: boolean;
+  /** Versions at release (lib/restamp-release.ts): fold every fragment on the base, from a clean checkout of it. */ release?: boolean;
 }
 export interface RestampResult {
   status: 'stamped' | 'noop' | 'dry-run' | 'refused' | 'failed' | 'gate-ahead';
@@ -674,7 +674,8 @@ export function restamp(o: RestampOptions): RestampResult {
     const { loaded, label } = loadPolicy(o);
     if (loaded.errors.length) throw new Refusal(loaded.errors[0]!.code, `${SHIP_POLICY_PATH} (${label}): ${loaded.errors[0]!.message} at ${loaded.errors[0]!.path}; nothing written`);
     if (loaded.policy.bump === 'never' && !o.bump && !o.version) throw new Refusal('RESTAMP_VERSION_SOURCE', `${SHIP_POLICY_PATH} (${label}): bump never names no level; a release stamp passes --bump <level> or --version <X>; nothing written`);
-    if (!loaded.policy.train && postMergeVersionMode(o.repoRoot)) throw new Refusal('RESTAMP_VERSION_SOURCE', 'post-merge VERSION mode claims no pre-merge slot; restamp is refused outside a configured train; nothing written');
+    // The README prevents branch stamping. An explicit release still follows upstream policy and main-branch checks.
+    if (!o.release && !loaded.policy.train && postMergeVersionMode(o.repoRoot)) throw new Refusal('RESTAMP_VERSION_SOURCE', 'post-merge VERSION mode claims no pre-merge slot; restamp is refused outside a configured train; nothing written');
     const commands = declaredCommands(loaded.policy);
     if (commands.length && !o.allowRepoCommands) {
       throw new Refusal('REPO_COMMANDS_NOT_ALLOWED', `repo commands not executed (pass --allow-repo-commands): ${commands.map(c => `${c.key}: ${c.command}`).join('; ')}; nothing written`, { commands });
