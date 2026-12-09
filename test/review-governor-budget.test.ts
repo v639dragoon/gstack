@@ -969,7 +969,7 @@ describe('converged after a docs-only carry-forward (dohma #917)', () => {
     n.expectReason('fix-unverified');
   }, 120_000);
   test('/ship Step 16 completes again after a carry-forward, before documentation freshness', () => {
-    const ship = readFileSync(join(import.meta.dir, '..', 'ship', 'SKILL.md.tmpl'), 'utf8');
+    const ship = readFileSync(join(import.meta.dir, '..', 'ship', 'sections', 'verify-and-push.md'), 'utf8');
     const route = compact(between(ship, '### 2. Choose the change route', '### 3. Resolve documentation freshness'));
     expectOrdered(route, [
       'gstack-review-budget rerun-check "$RUN_ID" --cycle <n>',

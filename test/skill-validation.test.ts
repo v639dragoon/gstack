@@ -510,8 +510,8 @@ describe('Greptile history format consistency', () => {
     expect(content).toContain('<category>');
   });
 
-  test('review/SKILL.md and ship/SKILL.md both reference greptile-triage.md for write details', () => {
-    const reviewContent = fs.readFileSync(path.join(ROOT, 'review', 'SKILL.md'), 'utf-8');
+  test('the review and ship workflows both reference greptile-triage.md for write details', () => {
+    const reviewContent = fs.readFileSync(path.join(ROOT, 'review/sections/governor.md'), 'utf-8');
     const shipContent = readShipUnion();
 
     expect(reviewContent.toLowerCase()).toContain('greptile-triage.md');
