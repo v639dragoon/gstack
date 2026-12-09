@@ -49,7 +49,7 @@ If \`OUTCOME_MISSING=true\`, print exactly:
 export function governorDispatchAccounting(ctx: TemplateContext): string {
   const codex = ctx.host === 'codex';
   return `Union upstream-selected specialists with planned \`specialist:*\` slots, retaining
-source labels. The small-diff bypass skips upstream specialists only; execute any
+source labels. Single-pass inline skips only upstream specialists; execute any
 governor-planned checklists through the upstream batch on /ship, then the parent Exploratory QA handoff.
 Never dispatch the same specialist twice: one result may satisfy both sources
 only when both dispatch records name the same frozen tree/SHA.
@@ -71,7 +71,7 @@ export function governorRedTeamAccounting(ctx: TemplateContext): string {
   return `Register upstream activation as \`upstream-specialist:${ctx.skillName === 'ship' ? 'red-team' : 'cross-cutting'}\` unless red-team
 already occupies a planned slot. Dispatch the chosen gate through review-budget
 before the ${ctx.host === 'codex' ? 'native subagent' : 'Sonnet Agent'} call; record its verdict and gate row afterward. A planned
-red-team runs even without upstream activation. Upstream-required activation is
+${ctx.skillName === 'ship' ? 'red-team' : 'cross-cutting reviewer'} runs even without upstream activation. Upstream-required activation is
 accounted separately and does not consume the single routed escalation.
 
 `;

@@ -12,10 +12,14 @@ export function generateGovernorReviewSection(ctx: TemplateContext): string {
 }
 
 export function generateGovernorReview(ctx: TemplateContext): string {
+  const isShip = ctx.skillName === 'ship';
+  const crossCutting = isShip ? 'Red Team' : 'Cross-cutting reviewer';
+  const nativeAudit = isShip ? 'native adversarial' : 'native edge-case audit';
   return `# Governor review accounting
 
 Read this before the upstream review sections. Apply each instruction at its named step; reading this file does not launch a later step.
-${ctx.host === 'codex' ? `Launch each native specialist, Red Team, targeted reader and native adversarial reader with ${CODEX_SUBAGENT_DISPATCH}.` : 'Every general-purpose Agent call in the review, including the batched specialist, Red Team, targeted reader and native adversarial reader, sets `subagent_type: "general-purpose"` and `model: "sonnet"`.'} The upstream effort= mapping still applies. The compact program receives an explicit Sonnet or Haiku model ID in input.models for every general-purpose reader; an absent or different model stops before launch.
+${ctx.skillName === 'review' ? 'On single-pass-inline, follow the Manifest, plan, packet instructions below. The selector lists codex-structured under REQUIRED_REVIEWERS. Run its Structured slot and account for any governor-tier readers in the plan before finishing either review receipt. Keep the inline gate-diff, edge-case audit and upstream preflight. Keep missing structured coverage incomplete. Protected surfaces use the multi-agent route.' : ''}
+${ctx.host === 'codex' ? `Launch each native specialist, ${crossCutting}, targeted reader and ${nativeAudit} reader with ${CODEX_SUBAGENT_DISPATCH}.` : `Every general-purpose Agent call in the review, including the batched specialist, ${crossCutting}, targeted reader and ${nativeAudit} reader, sets \`subagent_type: "general-purpose"\` and \`model: "sonnet"\`.`} The upstream effort= mapping still applies. The compact program receives an explicit Sonnet or Haiku model ID in input.models for every general-purpose reader; an absent or different model stops before launch.
 
 ${generateGovernorPlanBody(ctx)}
 
@@ -23,17 +27,17 @@ ${generateGovernorPlanBody(ctx)}
 Use the upstream plan, with governor floors and D3 filters applied before building the dispatch manifest. On /ship, every gstack-review-dispatch pass carries \`-- --run-id "$RUN_ID" --cycle "$CYCLE"\` plus the saved plan flags. One batched specialist reads the union of upstream and governor-tier checklists; its governor_gates lists every floor it must account. The compact sent/collect callbacks automatically reserve and settle every metadata-linked gate. Do not duplicate their successful verdicts. The following manual commands apply to readers launched outside that program and to terminal errors without collection. Before launching any logical reader, register each upstream-only governor_gate, then run \`gstack-review-budget dispatch "$RUN_ID" <governor_gate> --cycle "$CYCLE"\` and dispatch each governor_gates entry. Every allowed ${ctx.host === 'codex' ? 'subagent' : 'Agent'} is accounted before launch. After collect, record every gate's verdict and gate-log row. Missing or invalid output remains incomplete. Retain state-machines validation and pregate accounting.
 ${governorDispatchAccounting(ctx)}
 
-## Red Team dispatch
-The planner's DISPATCH: red-team runs at tier D even without upstream activation. Upstream selection and ordering win; the Red Team waits for the batched specialist's collected findings. A planned red-team runs even without upstream activation and does not consume the single routed escalation.
+## ${crossCutting} dispatch
+The planner's DISPATCH: red-team runs at tier D even without upstream activation. Upstream selection and ordering win; the ${crossCutting} waits for the batched specialist's collected findings. A planned ${isShip ? 'red-team' : 'cross-cutting reviewer'} runs even without upstream activation and does not consume the single routed escalation.
 ${governorRedTeamAccounting(ctx)}
 
-## Native adversarial dispatch
+## ${isShip ? "Native adversarial dispatch" : "Native edge-case audit dispatch"}
 ${governorNativeRegistration(ctx)}
 ${governorNativeVerdict(ctx)}
 ${governorAdversarialTelemetry(ctx)}
 
 ## D3 gates at upstream headings
-Absent policy keys retain upstream behavior. At Select specialists, \`UPSTREAM_SPECIALISTS=false\` disables only upstream additions: dispatch only governor-planned checklists, never drop governor floors. At Red Team dispatch, \`RED_TEAM_LOC_TRIGGER=false\` disables LOC-only activation. At the native adversarial heading, \`ADVERSARIAL_CLAUDE=false\` disables only the upstream slot; at the outside challenge heading, \`CODEX_CHALLENGE=false\` disables only the optional challenge; at structured review, \`UPSTREAM_STRUCTURED=false\` disables only that upstream pass. Required governor structured review remains. At Exploratory QA, \`QA_SMOKE=false\` skips exploratory smoke/setup/guard only; required plan probes and their preflight still run and missing coverage blocks. When \`AUTOFIX_INFORMATIONAL=false\`, ADVISORY findings are NEVER fixed. Advisory test stubs are listed without ASK or AUTO-FIX. List at most \`MAX_ADVISORIES\` under ## Advisories (not fixed). The policy's BLOCKING/ADVISORY metadata never overrides upstream AUTO-FIX/ASK except the explicit advisory policy.
+Absent policy keys retain upstream behavior. At Select specialists, \`UPSTREAM_SPECIALISTS=false\` disables only upstream additions: dispatch only governor-planned checklists, never drop governor floors. At ${crossCutting} dispatch, \`RED_TEAM_LOC_TRIGGER=false\` disables LOC-only activation. At the ${nativeAudit} heading, \`ADVERSARIAL_CLAUDE=false\` disables only the upstream slot; at the outside challenge heading, \`CODEX_CHALLENGE=false\` disables only the optional challenge; at structured review, \`UPSTREAM_STRUCTURED=false\` disables only that upstream pass. Required governor structured review remains. At Exploratory QA, \`QA_SMOKE=false\` skips exploratory smoke/setup/guard only; required plan probes and their preflight still run and missing coverage blocks. When \`AUTOFIX_INFORMATIONAL=false\`, ADVISORY findings are NEVER fixed. Advisory test stubs are listed without ASK or AUTO-FIX. List at most \`MAX_ADVISORIES\` under ## Advisories (not fixed). The policy's BLOCKING/ADVISORY metadata never overrides upstream AUTO-FIX/ASK except the explicit advisory policy.
 A fix touching auth/RLS/billing/migrations/secrets requires full whole-branch re-review; preserve the upstream pass cap and stop if exhausted. Reuse obeys recorded tree/base/policy/cycle and never credits failed or missing coverage.
 
 ## Fix and resolution accounting

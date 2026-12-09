@@ -36,8 +36,9 @@ describe('Red Team scheduling (Phase 0)', () => {
     test(`${site}: upstream activation and planned Red Team both run under D4`, () => {
       expect(content).toContain('DISPATCH: red-team');
       expect(content).toContain('A planned');
-      expect(content).toContain('red-team runs even without upstream activation');
-      expect(content).toContain('upstream-specialist:red-team');
+      const isReview = site.startsWith('review/');
+      expect(content).toContain(`${isReview ? 'cross-cutting reviewer' : 'red-team'} runs even without upstream activation`);
+      expect(content).toContain(`upstream-specialist:${isReview ? 'cross-cutting' : 'red-team'}`);
       expect(content).toContain('does not consume the single routed escalation');
     });
 

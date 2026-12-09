@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { resolveClaudeCommand } from '../lib/claude-bin';
 import { classifyScopePaths } from '../lib/diff-scope';
 import { outsideConsent } from '../lib/outside-consent';
+import { gitRead, readPolicy } from '../lib/review-policy';
 import {
   detectStateMachineInDiff,
   formatCanonicalFinding,
@@ -374,8 +375,12 @@ function runSelect(args: string[]): void {
       }
     }
   }
+  let policyRoot = repoRoot ?? process.cwd();
+  try { policyRoot = gitRead(policyRoot, ['rev-parse', '--show-toplevel']).trim() || policyRoot; }
+  catch { /* Explicit path selection also works outside a Git checkout. */ }
   const res = selectDiffTriggeredSpecialists({
     changedPaths: normalizedPaths,
+    reviewPolicy: readPolicy(policyRoot),
     diffLines,
     prodDiffLines,
     testDiffLines,
@@ -395,7 +400,9 @@ function runSelect(args: string[]): void {
     process.stdout.write(`CHANGED_PATHS: ${normalizedPaths.join(',')}\n`);
     process.stdout.write(`SCOPE_STATE_MACHINE=${smVal}\n`);
   }
-  process.stdout.write(JSON.stringify(res) + '\n');
+  const requiredReaders = res.reviewMode === 'single-pass-inline' ? ['codex-structured'] : [];
+  if (emitMarkers && requiredReaders.length) process.stdout.write(`REQUIRED_REVIEWERS: ${requiredReaders.join(',')}\n`);
+  process.stdout.write(JSON.stringify({ ...res, requiredReaders }) + '\n');
 }
 
 function isExecutableCommand(cmd: string): boolean {

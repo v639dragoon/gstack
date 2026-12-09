@@ -38,7 +38,7 @@ Fill fields from this attempt, not the parent's ${isShip ? 'Step 9.4' : 'Step 5.
   \`gstack-ship-receipt write\` refuse (\`RECEIPT_BLOCKER_OPEN\`).` : ''}
 For Codex, copy effective effort from this pass's gate row; native effort is agent-default.
 
-${ctx.skillName === 'review' && ctx.host !== 'claude' && ctx.host !== 'codex' ? 'Record each dispatched adversarial gate using the Adversarial telemetry section of `governor-structured.md`.' : governorAdversarialTelemetry(ctx)}
+${ctx.skillName === 'review' && ctx.host !== 'claude' && ctx.host !== 'codex' ? 'Record each dispatched edge-case audit gate using the Edge-case audit telemetry section of `governor-structured.md`.' : governorAdversarialTelemetry(ctx)}
 
 ---`;
 }

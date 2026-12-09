@@ -1,6 +1,7 @@
 import { spawnSync } from './spawn-sync';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { riskyReviewPaths } from './review-policy';
 
 
 export const REVIEW_SKILL_TOKEN_BUDGET = 2_000;
@@ -129,6 +130,7 @@ export interface SpecialistSelectionResult {
 
 export interface SpecialistSelectionInput {
   changedPaths: string[];
+  reviewPolicy?: unknown;
   diffLines: number;
   prodDiffLines?: number;
   testDiffLines?: number;
@@ -1260,7 +1262,7 @@ function resolveDiffLineSplit(
 }
 
 export function detectHighRiskTriggers(
-  input: Pick<SpecialistSelectionInput, 'changedPaths' | 'diffLines' | 'prodDiffLines' | 'testDiffLines' | 'scope' | 'deep'>,
+  input: Pick<SpecialistSelectionInput, 'changedPaths' | 'diffLines' | 'prodDiffLines' | 'testDiffLines' | 'scope' | 'deep' | 'reviewPolicy'>,
 ): HighRiskSignals {
   const paths = input.changedPaths.map((p) => p.replace(/^\.\//, '').replace(/\\/g, '/'));
   const pureDocs = isPureDocsDiff(paths);
@@ -1276,13 +1278,14 @@ export function detectHighRiskTriggers(
     (!pureDocs && paths.some((p) => STATE_MACHINE_PATH.test(p)));
   const hasMoneyGateConcurrency =
     !pureDocs && paths.some((p) => !LOCKFILE_PATH.test(p) && MONEY_GATE_CONCURRENCY_PATH.test(p));
-  const hasIntrinsicHighRisk = hasAuth || hasMigrations || hasApi || hasPerf || hasDirectStateMachine || hasMoneyGateConcurrency;
+  const protectedSurfaces = riskyReviewPaths(paths, input.reviewPolicy ?? {});
+  const hasIntrinsicHighRisk = hasAuth || hasMigrations || hasApi || hasPerf || hasDirectStateMachine || hasMoneyGateConcurrency || protectedSurfaces.length > 0;
   const exceedsSinglePass = prodDiffLines >= SINGLE_PASS_LINE_LIMIT || totalDiffLines >= SINGLE_PASS_TOTAL_LINE_LIMIT;
   const isLargeDiff = totalDiffLines > 300 && (exceedsSinglePass || hasIntrinsicHighRisk || Boolean(input.deep));
   const hasLargeBackend = scopeTrue(input.scope, 'SCOPE_BACKEND') && isLargeDiff;
   const hasStateMachine = hasDirectStateMachine || (isLargeDiff && input.scope?.SCOPE_STATE_MACHINE === 'unknown');
 
-  const highRiskTriggers: string[] = [];
+  const highRiskTriggers: string[] = [...protectedSurfaces];
   if (hasAuth) highRiskTriggers.push('auth/security');
   if (hasMigrations) highRiskTriggers.push('migrations');
   if (hasApi) highRiskTriggers.push('api');
@@ -1337,6 +1340,7 @@ export function selectDiffTriggeredSpecialists(
     testDiffLines,
     scope: input.scope,
     deep: hasOverride,
+    reviewPolicy: input.reviewPolicy,
   });
   const {
     pureDocs,

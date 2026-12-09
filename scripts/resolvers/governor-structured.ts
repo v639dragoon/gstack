@@ -29,14 +29,14 @@ Follow each section only at its named parent step. Reading this file at Step 4.5
 ${generateGovernorPlanBody(ctx)}
 ## Dispatch accounting (Step 4.5)
 ${governorDispatchAccounting(ctx)}
-## Red Team accounting (Review Army)
+## Cross-cutting reviewer accounting (Review Army)
 ${governorRedTeamAccounting(ctx)}
 ## Specialist telemetry (Step 4.6)
 ${governorSpecialistTelemetry(ctx)}
 ## Native accounting (Step 4.8)
 ${governorNativeRegistration(ctx)}
 ${governorNativeVerdict(ctx)}
-## Adversarial telemetry (Step 4.8)
+## Edge-case audit telemetry (Step 4.8)
 ${governorAdversarialTelemetry(ctx)}
 ## Structured slot (Step 4.8)
 ${body}`;
@@ -133,9 +133,9 @@ command. Read stderr before cleanup; keep the printed
 execution success and a final \`VERDICT: CLEAN\` or \`VERDICT: FINDINGS\` line
 before interpreting severity tags or NO FINDINGS. The shared classifier's exit 0 is completed clean; 3 is completed
 findings; 4 is unverified; other nonzero is unavailable. Only completed 0/3
-may satisfy the slot. P0/P1 findings block. Failure, refusal, empty output or missing markers → missing coverage and
+may satisfy the slot. Treat \`VERDICT: NOT_REVIEWED\` as missing coverage. Confirm P0/P1 candidates through the upstream evidence-backed blocker gate before treating them as blockers. Failure, refusal, empty output or missing markers → missing coverage and
 error/timeout, never clean/PASS. For a completed response, \`[P0]\`/\`[P1]\` markers:
-found → \`GATE: FAIL\`, absent → \`GATE: PASS\`. FAIL →
+verified → \`GATE: FAIL\`, absent or rejected by the evidence gate → \`GATE: PASS\`. FAIL →
 AskUserQuestion with A) investigate and fix now (recommended), B) continue.
 
 After Codex returns, collect completed output through review-dispatch (which records the governor verdict). Only for an error/timeout without collection, record the terminal result immediately:
@@ -169,6 +169,6 @@ stderr when present), \`fix_cycle\`, \`rerun_cause\`, and \`manifest_wtree\`:
 \`\`\`
 
 Failures and timeouts are missing coverage, never a clean result. Remove
-\`$TMPERR\`, \`$TMPANSWER\`, \`$TMPEVENTS\`, \`$TMPERR.effort\` and your private prompt after recording both logs, then continue the upstream adversarial phase; the final
+\`$TMPERR\`, \`$TMPANSWER\`, \`$TMPEVENTS\`, \`$TMPERR.effort\` and your private prompt after recording both logs, then continue the upstream ${ctx.skillName === 'ship' ? 'adversarial phase' : 'edge-case audit'}; the final
 governor completion gate at Step ${ctx.skillName === 'ship' ? '11.5' : '5.8'} uses \`INCOMPLETE=\` means STOP with a blocker report.`;
 }
