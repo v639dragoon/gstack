@@ -53,7 +53,8 @@ describe('effort routing (Phase 0)', () => {
       const upstream = read(site.replace('governor.md', isShip ? 'adversarial.md' : 'edge-case-audit.md'));
       expect(upstream).toContain(isShip ? 'DISPATCH: adversarial-native' : 'edge-case audit (inline on small low-risk diffs; subagent otherwise)');
       expect(upstream).toContain(isShip ? 'adversarial challenge' : 'defensive audit pass');
-      expect(content).toContain('native-adversarial');
+      // /review follows upstream's edge-case audit labels (v1.109.2); gstack-review-budget maps them to native-adversarial.
+      expect(content).toContain(isShip ? 'native-adversarial' : 'native-edge-case-audit');
       const line = codexLineWith(content, 'codex exec -');
       expect(line).toContain('run-with-timeout --effort');
       expect(content).toContain('GSTACK_CODEX_GATE_DEFAULT="{PLAN_EFFORT}"');
@@ -62,7 +63,7 @@ describe('effort routing (Phase 0)', () => {
 
     test(`${site}: the adversarial-review row records its effort`, () => {
       const content = read(site) + (site.includes('gstack-ship/') || site.startsWith('ship/') ? '\n' + read(site.replace('governor.md', 'governor-structured-slot.md')) : '');
-      expect(content).toContain('"skill":"adversarial-review"');
+      expect(content).toContain(site.includes('ship') ? '"skill":"adversarial-review"' : '"skill":"edge-case-audit"');
       const row = content.split('\n').find(l => l.includes('gstack-review-log') && l.includes('{EFFECTIVE_EFFORT}'))!;
       expect(row).toBeDefined();
       expect(row).toContain('"effort":"{EFFECTIVE_EFFORT}"');
