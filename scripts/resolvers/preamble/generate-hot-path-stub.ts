@@ -1,6 +1,7 @@
 import type { TemplateContext } from '../types';
 import { getHostConfig } from '../../../hosts/index';
 import { generateModelOverlay } from '../model-overlay';
+import { isSolProfileModel } from '../../models';
 
 /**
  * Lean hot-path preamble stub (GST-4723 / scale-v2 B1.2a).
@@ -52,10 +53,9 @@ export function generateHotPathPreambleStub(ctx: TemplateContext): string {
   // Explicit model pins (--model gpt-6.2-sol, --model gpt-6.2-astra,
   // --claude-model claude-fable-5-2, or Codex config.toml pins) set
   // explicitModel === true and always append their requested overlay even when
-  // the normalized family matches the host default (e.g. gpt-6.2-sol -> gpt).
+  // the normalized family matches the host default.
   // On Claude, --model claude is the generic default (W7 contract: --host claude --model claude
-  // must stay byte-identical to unpinned --host claude). On Codex, explicit --model gpt-6.2-sol
-  // normalizes to 'gpt' (hostDefault) yet must still emit its requested overlay.
+  // must stay byte-identical to unpinned --host claude).
   const hostDefault = getHostConfig(ctx.host).defaultModel;
   const shouldAppendOverlay =
     ctx.explicitModel === false
@@ -65,7 +65,11 @@ export function generateHotPathPreambleStub(ctx: TemplateContext): string {
         : Boolean(ctx.model && ctx.model !== hostDefault);
   if (shouldAppendOverlay) {
     const overlay = generateModelOverlay(ctx);
-    if (overlay) return `${stub}\n\n${overlay}`;
+    // Sol keeps its fork profile and gets the upstream GPT behavior block on explicit pins.
+    const family = ctx.explicitModel && ctx.model && isSolProfileModel(ctx.model)
+      ? generateModelOverlay({ ...ctx, model: 'gpt' })
+      : '';
+    return [stub, family, overlay].filter(Boolean).join('\n\n');
   }
   return stub;
 }
