@@ -59,7 +59,7 @@ export interface RestampOptions {
   after?: { pr: string; ref?: string }; pr?: string; expectBase?: string; expectOrder?: string[]; was?: string;
   policyFrom: 'base' | 'head'; allowRepoCommands: boolean; dryRun: boolean; now?: Date; env?: NodeJS.ProcessEnv;
   gh?: (args: string[]) => { ok: boolean; out: string }; failAfter?: string; gateWorktree?: string; baseRef?: string;
-  /** Versions at release (lib/restamp-release.ts): fold every fragment on the base, from a clean checkout of it. */ release?: boolean;
+  /** Explicit release folds base fragments from a clean checkout; a fragment README does not disable it. */ release?: boolean;
 }
 export interface RestampResult {
   status: 'stamped' | 'noop' | 'dry-run' | 'refused' | 'failed' | 'gate-ahead';
@@ -674,7 +674,6 @@ export function restamp(o: RestampOptions): RestampResult {
     const { loaded, label } = loadPolicy(o);
     if (loaded.errors.length) throw new Refusal(loaded.errors[0]!.code, `${SHIP_POLICY_PATH} (${label}): ${loaded.errors[0]!.message} at ${loaded.errors[0]!.path}; nothing written`);
     if (loaded.policy.bump === 'never' && !o.bump && !o.version) throw new Refusal('RESTAMP_VERSION_SOURCE', `${SHIP_POLICY_PATH} (${label}): bump never names no level; a release stamp passes --bump <level> or --version <X>; nothing written`);
-    // The README prevents branch stamping. An explicit release still follows upstream policy and main-branch checks.
     if (!o.release && !loaded.policy.train && postMergeVersionMode(o.repoRoot)) throw new Refusal('RESTAMP_VERSION_SOURCE', 'post-merge VERSION mode claims no pre-merge slot; restamp is refused outside a configured train; nothing written');
     const commands = declaredCommands(loaded.policy);
     if (commands.length && !o.allowRepoCommands) {
