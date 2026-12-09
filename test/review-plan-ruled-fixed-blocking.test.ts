@@ -67,30 +67,34 @@ describe('gstack-review-plan schedules targeted when all changed paths are ruled
   // Value: protects=when every changed path carries a verified edit:<path> ruling, --fixed-blocking does not override ruledAll
   //   into PR_ROUND_CAP stop or skip the targeted reader on a targeted-class edit; negative controls keep --blocking-open
   //   and unruled edits stopping; seam=bin/gstack-review-plan history.fixedBlocking and lib/review-targeted-delta.ts ruledCarries
-  test('ruled money edit with --fixed-blocking plans NEXT: targeted instead of stopping at PR_ROUND_CAP; --blocking-open still stops', () => {
+  test('ruled billing edit with --fixed-blocking plans NEXT: full; --blocking-open still stops', () => {
     const { repo, passHead, head } = shipped({ 'src/billing.ts': MONEY_CODE.replace('25', '40') });
     const ran = patchAt(repo, passHead);
     expect(rule(repo, 'src/billing.ts', head).status).toBe(0);
-    for (const args of [
-      ['--base', 'main', '--pass', '2', '--last', 'full', '--fixed-blocking', '--adversarial-ran', '--range-base', passHead, '--targeted-ran', ran],
-      ['--base', 'main', '--prior-full', '2', '--pass', '1', '--last', 'full', '--fixed-blocking', '--adversarial-ran', '--range-base', passHead, '--targeted-ran', ran],
-    ]) {
-      const p = run(repo, 'gstack-review-plan', args);
-      expect(p.status, p.stderr).toBe(0);
-      expect(next(p.stdout)).toStartWith('NEXT: targeted (the loop is done and every edit since --range-base is ruled a note');
-      expect(dispatches(p.stdout)).toEqual(['DISPATCH: targeted targeted effort=full classes=money']);
-    }
+    const full = run(repo, 'gstack-review-plan', ['--base', 'main', '--pass', '2', '--last', 'full', '--fixed-blocking', '--adversarial-ran', '--range-base', passHead, '--targeted-ran', ran]);
+    expect(full.status, full.stderr).toBe(0);
+    // The founder's protected-surface floor covers billing (test/review-plan-protected-full-rereview.test.ts).
+    expect(next(full.stdout)).toStartWith('NEXT: full (');
+    expect(dispatches(full.stdout)).toContain('DISPATCH: targeted targeted effort=full');
+    expect(full.stdout).toMatch(/^TARGETED: classes=money\b/m);
+
+    const capped = run(repo, 'gstack-review-plan', ['--base', 'main', '--prior-full', '2', '--pass', '1', '--last', 'full', '--fixed-blocking', '--adversarial-ran', '--range-base', passHead, '--targeted-ran', ran]);
+    expect(capped.status, capped.stderr).toBe(0);
+    expect(next(capped.stdout)).toStartWith('NEXT: stop (risky-surface full re-review required');
+    expect(dispatches(capped.stdout)).toEqual([]);
+    expect(capped.stdout).toMatch(/^TARGETED: classes=money\b/m);
     const open = run(repo, 'gstack-review-plan', ['--base', 'main', '--pass', '2', '--last', 'full', '--fixed-blocking', '--blocking-open', '--adversarial-ran', '--range-base', passHead, '--targeted-ran', ran]);
     expect(next(open.stdout)).toStartWith('NEXT: stop (');
   });
 
-  test('ruled docs-claim edit never emits a contradictory SKIP: targeted-only read alongside NEXT: targeted', () => {
+  test('ruled billing docs claim requires full re-review and never emits SKIP: targeted-only read', () => {
     const { repo, passHead, head } = shipped({ 'docs/billing.md': '# Billing\n\ncharge() now caps spend at 30 USD per run.\n' });
     const ran = patchAt(repo, passHead);
     expect(rule(repo, 'docs/billing.md', head).status).toBe(0);
     const p = plan(repo, ['--range-base', passHead, '--targeted-ran', ran]);
     expect(p.status, p.stderr).toBe(0);
-    expect(next(p.stdout)).toStartWith('NEXT: targeted (');
+    // The founder's protected-surface floor covers the billing path token (test/review-plan-protected-full-rereview.test.ts).
+    expect(next(p.stdout)).toStartWith('NEXT: stop (risky-surface full re-review required');
     expect(p.stdout).not.toContain('SKIP: targeted-only read');
     expect(ruledCarries(repo.work, passHead, head, 'main')).toBe(false);
   });
