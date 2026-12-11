@@ -74,6 +74,8 @@ export const PRICING: Record<string, ModelPricing> = {
   'gpt-6.1-sol':        { input_per_mtok: 2.00,  output_per_mtok: 10.00, cached_input_per_mtok: 0.10, as_of: '2026-10' },
   // https://developers.openai.com/api/docs/models/gpt-6.2-sol (fetched 2026-11-21; standard tier, up to 272K input)
   'gpt-6.2-sol':        { input_per_mtok: 2.00,  output_per_mtok: 10.00, cached_input_per_mtok: 0.10, as_of: '2026-11' },
+  // https://developers.openai.com/api/docs/models/gpt-6.3-astra (fetched 2026-12-11; standard tier, up to 272K input)
+  'gpt-6.3-astra':      { input_per_mtok: 8.00,  output_per_mtok: 40.00, cached_input_per_mtok: 0.40, as_of: '2026-12' },
   // https://developers.openai.com/api/docs/models/gpt-6.2-astra (fetched 2026-11-21; standard tier, up to 272K input)
   'gpt-6.2-astra':      { input_per_mtok: 8.00,  output_per_mtok: 40.00, cached_input_per_mtok: 0.40, as_of: '2026-11' },
   // https://developers.openai.com/api/docs/pricing (read 2026-10-21; standard tier, short context)

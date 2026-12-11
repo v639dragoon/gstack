@@ -76,7 +76,7 @@ describe('model catalog', () => {
   test('ships exactly the four approved tier IDs with provenance', () => {
     expect(MODEL_CATALOG.map(e => [e.tier, e.provider, e.model])).toEqual([
       ['frontier', 'anthropic', 'claude-fable-5-2'],
-      ['frontier', 'openai', 'gpt-6.2-astra'],
+      ['frontier', 'openai', 'gpt-6.3-astra'],
       ['smart', 'anthropic', 'claude-opus-5-5'],
       ['smart', 'openai', 'gpt-6.2-sol'],
     ]);
@@ -98,10 +98,15 @@ describe('model catalog', () => {
     expect(source).not.toMatch(/process\.env|state-root|readFileSync|config\.yaml/);
   });
 
+  test('Codex frontier uses GPT-6.3 Astra', () => {
+    expect(CODEX_FRONTIER_MODEL).toBe('gpt-6.3-astra');
+    expect(catalogEntry('openai', 'frontier').model).toBe(CODEX_FRONTIER_MODEL);
+  });
+
   test('eval rulers and the no-role Codex pattern stay independent of the catalog', () => {
     expect(CLAUDE_CAPTURE_EVAL_MODEL).toBe('claude-opus-5-5');
     expect(CLAUDE_JUDGE_EVAL_MODEL).toBe('claude-fable-5-2');
-    expect(CODEX_FRONTIER_MODEL).toBe('gpt-6.2-astra');
+    expect(CODEX_FRONTIER_MODEL).toBe('gpt-6.3-astra');
     for (const file of ['lib/eval-model.ts', 'scripts/resolvers/constants.ts']) {
       expect(fs.readFileSync(path.join(ROOT, file), 'utf-8')).not.toMatch(/from\s+['"][^'"]*model-(catalog|policy)/);
     }

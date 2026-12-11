@@ -93,6 +93,11 @@ describe('modules/loadouts.json', () => {
     for (const model of MODEL_CATALOG) expect(rungFor(manifest, model.model)).not.toBe('unknown');
   });
 
+  test('GPT-6.3 Astra and GPT-6.2 Astra both match the frontier rung', () => {
+    expect(rungFor(manifest, 'gpt-6.3-astra')).toBe('frontier');
+    expect(rungFor(manifest, 'gpt-6.2-astra')).toBe('frontier');
+  });
+
   test('a broken manifest names each problem', () => {
     const bad = structuredClone(manifest);
     bad.loadouts.lean = { base: 'missing', exclude: ['preamble:bash', 'section:nope/none'] };

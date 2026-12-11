@@ -241,6 +241,10 @@ describe('GPT-6 Astra model profile', () => {
     expect(generateModelOverlay(ctx(model!))).toBe(generateModelOverlay(ctx('gpt-6-astra')));
   });
 
+  test('GPT-6.3 Astra uses the shared Astra overlay', () => {
+    expect(resolveModel('gpt-6.3-astra')).toBe('gpt-6-astra');
+  });
+
   test('overlay inherits generic GPT guidance', () => {
     const raw = fs.readFileSync(path.resolve(import.meta.dir, '..', 'model-overlays/gpt-6-astra.md'), 'utf-8');
     expect(raw).toContain('{{INHERIT:gpt}}');

@@ -24,6 +24,13 @@ const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-eval
 afterEach(() => { while (dirs.length) fs.rmSync(dirs.pop()!, { recursive: true, force: true }); });
 
 describe('lib/pricing', () => {
+  test('GPT-6.3 Astra is priced and GPT-6.2 Astra remains priced', () => {
+    expect(pricingRow('openai/gpt-6.3-astra')).toEqual({
+      input_per_mtok: 8, output_per_mtok: 40, cached_input_per_mtok: 0.40, as_of: '2026-12',
+    });
+    expect(hasPricing('gpt-6.2-astra')).toBe(true);
+  });
+
   test('GPT-6.2 Astra and Sol use standard-tier pricing', () => {
     expect(pricingRow('openai/gpt-6.2-astra')).toEqual({
       input_per_mtok: 8, output_per_mtok: 40, cached_input_per_mtok: 0.40, as_of: '2026-11',
