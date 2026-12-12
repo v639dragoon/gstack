@@ -57,7 +57,9 @@ corrupt ledger takes `--rebuild-from-record`.
 **verdict=delegate.** On Claude Code with a 150M cap, run the Step 1–22 handoff before starting
 preflight. Use the printed range, then launch the brief with the budget helper below.
 The next segment (Steps 9–11.5, 12–22, or 1–22 at start) runs in a
-fresh child; you wait and advance only after reconciling it. Steps 7–8 stay with the parent: the
+fresh child; you wait and advance only after reconciling it. At Steps 9 and 12 this verdict
+comes only when the call is 600k above the floor, near the window: a ship under way otherwise
+finishes in the session that started it, because a mid-ship handoff costs more time than it saves. Steps 7–8 stay with the parent: the
 Steps 9–11.5 child reads review-army.md and adversarial.md and takes their results from the record.
 1. `gstack-ship-budget handoff --run <id> --from 9 --to 11.5 --base origin/<base> --reading <n>`
    (add `--reviewed-tree <t>`, `--trail <file> --trail-run <id>`). It prints `HANDOFF:` and `RETURN_FILE:`;

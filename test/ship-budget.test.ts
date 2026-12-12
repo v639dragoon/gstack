@@ -210,25 +210,30 @@ describe('delegation', () => {
     expect(s.r.out).toContain('--from 1 --to 22');
   });
 
-  test('a segment boundary with an unknown per-call charge delegates; --delegate never stops instead', () => {
+  test('a segment boundary with an unknown per-call charge continues; one near the window delegates, and --delegate never stops instead', () => {
     const h = fresh();
+    const u = started(h, ['--token-cap', '80M', '--reading', '0']);
+    const unknown = h.sb(['check', '--run', u.run, '--step', '8', '--next', '9', '--reading', '100']);
+    expect(unknown.code).toBe(0);
+    expect(h.field(unknown.out, 'BUDGET', 'verdict')).toBe('continue');
+    expect(unknown.out).not.toContain('DELEGATE:');
     const a = started(h, ['--token-cap', '80M', '--reading', '0']);
-    const d = h.sb(['check', '--run', a.run, '--step', '8', '--next', '9', '--reading', '100']);
+    const d = h.sb(['check', '--run', a.run, '--step', '8', '--next', '9', '--reading', '1000000', '--prior-reading', '250000']);
     expect(d.code).toBe(0);
     expect(h.field(d.out, 'BUDGET', 'verdict')).toBe('delegate');
     expect(d.out).not.toContain('RESERVATION');
-    const small = h.sb(['check', '--run', a.run, '--step', '8', '--next', '9', '--reading', '1100', '--prior-reading', '1000']);
+    const small = h.sb(['check', '--run', a.run, '--step', '8', '--next', '9', '--reading', '1000100', '--prior-reading', '1000000']);
     expect(h.field(small.out, 'BUDGET', 'verdict')).toBe('continue');
     const n = started(h, ['--token-cap', '80M', '--reading', '0', '--delegate', 'never']);
-    const stop = h.sb(['check', '--run', n.run, '--step', '11.5', '--next', '12', '--reading', '100']);
+    const stop = h.sb(['check', '--run', n.run, '--step', '11.5', '--next', '12', '--reading', '1000000', '--prior-reading', '250000']);
     expect(stop.code).toBe(3);
     expect(stop.out).toContain('STOP: reason=context_threshold');
   });
 
   test('full chain: delegate, handoff, verify, child checks, 40-line return, idempotent reconcile, close', () => {
     const h = fresh();
-    const s = started(h, ['--token-cap', '80M', '--reading', '1000000']);
-    const d = h.sb(['check', '--run', s.run, '--step', '8', '--next', '9', '--reading', '1200000', '--prior-reading', '800000']);
+    const s = started(h, ['--token-cap', '80M', '--reading', '200000']);
+    const d = h.sb(['check', '--run', s.run, '--step', '8', '--next', '9', '--reading', '1200000', '--prior-reading', '400000']);
     expect(h.field(d.out, 'BUDGET', 'verdict')).toBe('delegate');
     const ho = h.sb(['handoff', '--run', s.run, '--from', '9', '--to', '11.5', '--base', 'origin/main', '--reading', '1300000']);
     expect(ho.code).toBe(0);
@@ -247,7 +252,7 @@ describe('delegation', () => {
     expect(h.field(v.out, 'BUDGET', 'used')).toBe('0');
     const cc = h.sb(['check', '--run', child, '--step', '8', '--next', '9', '--reading', '5000000']);
     expect(cc.code).toBe(0);
-    const past = h.sb(['check', '--run', child, '--step', '11', '--next', '12', '--reading', '6000000']);
+    const past = h.sb(['check', '--run', child, '--step', '11', '--next', '12', '--reading', '6000000', '--prior-reading', '5200000']);
     expect(past.code).toBe(0);
     expect(past.out).toMatch(/^CONTEXT_HIGH: .*Step 12 is past this child's Steps 9-11\.5/m);
     const ret = h.sb(['return', '--run', child, '--to', '11.5', '--changed', 'Reviews,Checks', '--reading', '9000000']);
@@ -264,7 +269,7 @@ describe('delegation', () => {
     expect(h.field(again.out, 'BUDGET', 'reserved')).toBe('0');
     const close = h.sb(['close', '--run', s.run, '--reading', '9300000']);
     expect(close.code).toBe(0);
-    expect(close.out).toContain('BUDGET_FINAL: used=8300000');
+    expect(close.out).toContain('BUDGET_FINAL: used=9100000');
     expect(close.out).not.toContain('GSTACK_RESULT');
   });
 

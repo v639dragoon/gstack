@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { loadCalibration, MAX_CHAIN_DEPTH, stepProjection, unitConstants } from '../lib/ship-budget';
+import { DELEGATE_SEGMENT_CALL, loadCalibration, MAX_CHAIN_DEPTH, stepProjection, unitConstants } from '../lib/ship-budget';
 import { budgetHarness, type Harness } from './helpers/ship-budget-harness';
 
 const cal = loadCalibration();
@@ -58,19 +58,28 @@ describe('per-call thresholds above the host floor', () => {
     }
   });
 
-  test('at a segment boundary, 150k above the floor delegates and less continues; an unknown charge still delegates', () => {
+  // Value: protects=a ship under way finishes in place below 600k above the floor and hands off only near the window, an unknown charge included; fails_when=the segment threshold drops back toward 150k or an unknown charge delegates mid-ship;
+  //   why_new=owner ruling 2026-12-12, after one ship handed off at Step 9 (210k above the floor) and again at Step 12 (328k); seam=gstack-ship-budget check; no_claim=the Step 1 handoff
+  test('at a segment boundary, a ship under way continues below 600k above the floor and delegates at it; an unknown charge continues', () => {
+    expect(DELEGATE_SEGMENT_CALL).toBe(600_000);
     const h = fresh();
     const s = start(h, ['--token-cap', '80M', '--reading', '1000000']);
     const low = check(h, s.run, '8', '9', ['--reading', '1230000', '--prior-reading', '1000000']);
     expect(low.code, low.out + low.err).toBe(0);
     expect(h.field(low.out, 'BUDGET', 'above_floor')).toBe('80000');
     expect(h.field(low.out, 'BUDGET', 'verdict')).toBe('continue');
-    const high = check(h, s.run, '11.5', '12', ['--reading', '2000000', '--prior-reading', '1700000']);
-    expect(h.field(high.out, 'BUDGET', 'above_floor')).toBe('150000');
+    const high = check(h, s.run, '11.5', '12', ['--reading', '2750000', '--prior-reading', '2000000']);
+    expect(h.field(high.out, 'BUDGET', 'above_floor')).toBe('600000');
     expect(h.field(high.out, 'BUDGET', 'verdict')).toBe('delegate');
-    const unknown = check(h, s.run, '11.5', '12', ['--reading', '2100000']);
+    const unknown = check(h, s.run, '11.5', '12', ['--reading', '2850000']);
     expect(h.field(unknown.out, 'BUDGET', 'above_floor')).toBe('unknown');
-    expect(h.field(unknown.out, 'BUDGET', 'verdict')).toBe('delegate');
+    expect(h.field(unknown.out, 'BUDGET', 'verdict')).toBe('continue');
+    expect(unknown.out).not.toContain('DELEGATE:');
+    const replay = start(h, ['--token-cap', '80M', '--reading', '1000000']);
+    const formerHandoff = check(h, replay.run, '11.5', '12', ['--reading', '1478000', '--prior-reading', '1000000']);
+    expect(h.field(formerHandoff.out, 'BUDGET', 'above_floor')).toBe('328000');
+    expect(h.field(formerHandoff.out, 'BUDGET', 'verdict')).toBe('continue');
+    expect(formerHandoff.out).not.toContain('DELEGATE:');
   });
 
   // Value: protects=start refuses a delegate mode it does not implement, the removed measured mode included; fails_when=an unknown --delegate starts a ledger that silently runs as auto;
@@ -101,7 +110,7 @@ describe('a child never stops on the context rule', () => {
     const s = start(h, ['--token-cap', '400M', '--reading', '98000']);
     for (const [from, to, step, at] of [['9', '11.5', '8', 1_000_000], ['12', '22', '11.5', 2_000_000]] as const) {
       const c = handOff(h, s.run, from, to, at);
-      const r = check(h, c.run, step, from, ['--reading', String(at + 200_000)]);
+      const r = check(h, c.run, step, from, ['--reading', String(at + 900_000), '--prior-reading', String(at + 100_000)]);
       expect(r.code, r.out + r.err).toBe(0);
       expect(h.field(r.out, 'BUDGET', 'verdict')).toBe('continue');
       const notes = r.out.split('\n').filter(l => l.startsWith('CONTEXT_HIGH:'));
@@ -120,7 +129,7 @@ describe('a child never stops on the context rule', () => {
     const child = handOff(h, s.run, '1', '22', 200_000);
     expect(h.ledger(child.ledger).depth).toBe(1);
     expect(check(h, child.run, '1', '2', ['--reading', '600000']).code).toBe(0);
-    const d = check(h, child.run, '8', '9', ['--reading', '1500000']);
+    const d = check(h, child.run, '8', '9', ['--reading', '1500000', '--prior-reading', '700000']);
     expect(d.code, d.out + d.err).toBe(0);
     expect(h.field(d.out, 'BUDGET', 'verdict')).toBe('delegate');
     expect(d.out).toContain(`gstack-ship-budget handoff --run ${child.run} --from 9 --to 22`);
@@ -151,7 +160,8 @@ describe('a child never stops on the context rule', () => {
       chain.push(c.ledger);
     }
     expect(chain.map(f => h.ledger(f).depth)).toEqual([1, 2, 3]);
-    const r = check(h, run, '8', '9', ['--reading', String((reading += 100_000))]);
+    const at = (reading += 900_000);
+    const r = check(h, run, '8', '9', ['--reading', String(at), '--prior-reading', String(at - 800_000)]);
     expect(r.code, r.out + r.err).toBe(0);
     expect(h.field(r.out, 'BUDGET', 'verdict')).toBe('continue');
     expect(r.out).toMatch(/^CONTEXT_HIGH: .*chain depth 3 is the maximum/m);
@@ -168,7 +178,7 @@ describe('a child never stops on the context rule', () => {
     const returnFile = ho.out.match(/^RETURN_FILE: (\S+)$/m)![1]!;
     const child = h.field(h.sb(['verify-handoff', '--in', brief, '--reading', '110000']).out, 'BUDGET_RUN', 'id');
     expect(check(h, child, '1', '2', ['--reading', '120000']).code).toBe(0);
-    const stop = check(h, child, '8', '9', ['--reading', '2120000']);
+    const stop = check(h, child, '8', '9', ['--reading', '2120000', '--prior-reading', '1320000']);
     expect(stop.code).toBe(3);
     expect(stop.out).toContain('STOP: reason=budget_exhausted');
     expect(stop.out).toContain('(BUDGET_CAP_REACHED)');
@@ -182,8 +192,8 @@ describe('a chained return is charged once', () => {
     const h = fresh();
     const s = start(h, ['--token-cap', '200M', '--reading', '1000000']);
     const child = handOff(h, s.run, '1', '22', 1_100_000, ['--reading', '1200000']);
-    expect(check(h, child.run, '1', '2', ['--reading', '1500000']).code).toBe(0);
-    expect(h.field(check(h, child.run, '8', '9', ['--reading', '2000000']).out, 'BUDGET', 'verdict')).toBe('delegate');
+    expect(check(h, child.run, '1', '2', ['--reading', '1210000']).code).toBe(0);
+    expect(h.field(check(h, child.run, '8', '9', ['--reading', '2000000', '--prior-reading', '1210000']).out, 'BUDGET', 'verdict')).toBe('delegate');
     const grand = handOff(h, child.run, '9', '22', 2_100_000, ['--reading', '2200000']);
     expect(check(h, grand.run, '9', '10', ['--reading', '3000000']).code).toBe(0);
     expect(h.sb(['return', '--run', grand.run, '--to', '22', '--changed', 'Reviews', '--reading', '6000000']).code).toBe(0);
@@ -233,7 +243,8 @@ describe('a chained return is charged once', () => {
     const s = start(h, ['--token-cap', '400M', '--meter', 'estimate']);
     const child = handOff(h, s.run, '1', '22', null);
     expect(check(h, child.run, '1', '2').code).toBe(0);
-    expect(h.field(check(h, child.run, '8', '9').out, 'BUDGET', 'verdict')).toBe('delegate');
+    // An unknown per-call charge never delegates mid-ship (owner ruling 2026-12-12); the grandchild below comes from an explicit handoff.
+    expect(h.field(check(h, child.run, '8', '9').out, 'BUDGET', 'verdict')).toBe('continue');
     const grand = handOff(h, child.run, '9', '22', null);
     expect(check(h, grand.run, '9', '10').code).toBe(0);
     expect(check(h, grand.run, '10', '11').code).toBe(0);
@@ -258,7 +269,8 @@ describe('a chained return is charged once', () => {
     const s = start(h, ['--token-cap', '400M', '--session', FIXTURE.sessions.parent]);
     const child = handOff(h, s.run, '1', '22', null, ['--session', 'child-session-1']);
     expect(check(h, child.run, '1', '2').code).toBe(0);
-    expect(h.field(check(h, child.run, '8', '9').out, 'BUDGET', 'verdict')).toBe('delegate');
+    // An unknown per-call charge never delegates mid-ship (owner ruling 2026-12-12); the grandchild below comes from an explicit handoff.
+    expect(h.field(check(h, child.run, '8', '9').out, 'BUDGET', 'verdict')).toBe('continue');
     const ho = h.sb(['handoff', '--run', child.run, '--from', '9', '--to', '22', '--base', 'origin/main']);
     const brief = ho.out.match(/^HANDOFF: (\S+)/m)![1]!;
     const fake = path.join(h.root, 'fake-claude');
@@ -312,7 +324,7 @@ describe('a child returns complete only when its own work is finished', () => {
     const s = start(h, ['--token-cap', '200M', '--reading', '98000']);
     const child = handOff(h, s.run, '1', '22', 200_000);
     expect(check(h, child.run, '1', '2', ['--reading', '600000']).code).toBe(0);
-    expect(h.field(check(h, child.run, '8', '9', ['--reading', '1500000']).out, 'BUDGET', 'verdict')).toBe('delegate');
+    expect(h.field(check(h, child.run, '8', '9', ['--reading', '1500000', '--prior-reading', '700000']).out, 'BUDGET', 'verdict')).toBe('delegate');
     const grand = handOff(h, child.run, '9', '22', 1_500_000);
     const ret = h.sb(['return', '--run', child.run, '--to', '22', '--changed', 'Reviews', '--reading', '1600000']);
     expect(ret.code, ret.out + ret.err).toBe(0);
@@ -358,7 +370,7 @@ describe('variant E: the review segment and the docs reader (GSTA-167 replay 5)'
   //   why_new=the boundary tests above take whichever segment the code names; seam=none; no_claim=what a child costs (handoffs/GSTA-167/replay5-anatomy.md estimates ~3M on #34)
   test('Step 7 is no boundary; Step 9 delegates Steps 9-11.5 and Step 12 delegates Steps 12-22', () => {
     const h = fresh();
-    const high = (step: string, next: string, at: number) => check(h, start(h, ['--token-cap', '400M', '--reading', '1000000']).run, step, next, ['--reading', String(at + 400_000), '--prior-reading', String(at)]);
+    const high = (step: string, next: string, at: number) => check(h, start(h, ['--token-cap', '400M', '--reading', '1000000']).run, step, next, ['--reading', String(at + 800_000), '--prior-reading', String(at)]);
     const seven = high('6', '7', 1_100_000);
     expect(h.field(seven.out, 'BUDGET', 'verdict')).toBe('continue');
     expect(seven.out).not.toContain('DELEGATE:');

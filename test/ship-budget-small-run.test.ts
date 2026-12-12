@@ -49,9 +49,9 @@ describe('check --runtime-lines', () => {
     expect(h.field(small.out, 'BUDGET', 'verdict')).toBe('continue');
     expect(small.out).toContain('SMALL_RUN: runtime_lines=0');
     expect(small.out).not.toContain('DELEGATE:');
-    const large = h.sb(['check', '--run', start('81M'), '--step', '8', '--next', '9', '--reading', '1220000', '--prior-reading', '1000000', '--runtime-lines', '900']);
+    const large = h.sb(['check', '--run', start('81M'), '--step', '8', '--next', '9', '--reading', '1700000', '--prior-reading', '1000000', '--runtime-lines', '900']);
     expect(h.field(large.out, 'BUDGET', 'verdict')).toBe('delegate');
-    const omitted = h.sb(['check', '--run', start('82M'), '--step', '8', '--next', '9', '--reading', '1220000', '--prior-reading', '1000000']);
+    const omitted = h.sb(['check', '--run', start('82M'), '--step', '8', '--next', '9', '--reading', '1700000', '--prior-reading', '1000000']);
     expect(h.field(omitted.out, 'BUDGET', 'verdict')).toBe('delegate');
     expect(h.sb(['check', '--run', start('83M'), '--step', '8', '--next', '9', '--reading', '5', '--runtime-lines', 'many']).code).toBe(2);
   });

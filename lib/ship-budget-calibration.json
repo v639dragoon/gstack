@@ -132,7 +132,7 @@
       "why": "the estimate meter projects with the Capy fit, which is at or above the meter on the metered runs",
       "call_floor": 0,
       "call_floor_observed": null,
-      "call_floor_why": "The estimate meter takes no readings, so its per-call charge is always unknown and the floor has nothing to subtract: an unknown charge keeps the pre-floor rule (delegate at a segment boundary, never at start)."
+      "call_floor_why": "The estimate meter takes no readings, so its per-call charge is always unknown and the floor has nothing to subtract: an unknown charge never delegates (owner ruling 2026-12-12: a ship under way finishes in place)."
     }
   }
 }
