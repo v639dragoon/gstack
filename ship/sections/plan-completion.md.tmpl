@@ -6,7 +6,7 @@ Complete this section in order:
 3. Run Step 8.2 Scope Drift.
 4. Run Prior Learnings, including its setting question when offered, then proceed to Step 9.
 
-**Dispatch this step as a subagent** using Agent, `subagent_type: "general-purpose"`
+**Dispatch this step as a subagent** using Agent, `subagent_type: "general-purpose"`, `model: "sonnet"`
 and `run_in_background: false`. Use Step 7's shared foreground-dispatch rule.
 The child reads the plan and every referenced
 code file; the parent validates its report and applies the gates below.
@@ -15,18 +15,20 @@ code file; the parent validates its report and applies the gates below.
 
 {{PLAN_COMPLETION_GATE_SHIP:discovery}}
 
+Governed: account for plan-completion as in `sections/governor.md`. Hash the bound plan and approved scope. Reuse keeps the original counts and decisions. If discovery finds no plan and `PLAN_COMPLETION=true`, dispatch the ledger gate with the no-plan input and record its validated zero-item result as clean without an Agent. Then proceed to Steps 8.1–8.2 and Prior Learnings.
+
 **Subagent prompt:** Substitute `<base>` and supply the bound plan's absolute path
 or complete text, including user-approved scope changes. When discovery printed the
 not-run line, skip dispatch. The child does not inherit the parent's conversation.
 
 ````text
+Read `~/.claude/skills/gstack/ship/sections/plan-completion-audit.md` in full and execute it with these per-run inputs:
+
+Base branch: `<base>`. Wherever that file says `<base>`, use this value.
+
+Bound plan absolute path or complete text: <plan>. User-approved scope changes: <scope changes>.
+
 You are running a ship-workflow plan completion audit. The base branch is `<base>`. Use `git diff origin/<base>` and inspect untracked files from `git status` to see the full proposed change. Do not commit or push. Report only: classify every item, but do not execute Gate Logic, ask the user, or advance the workflow. The parent applies those gates to your report.
-
-{{PLAN_COMPLETION_AUDIT_SHIP}}
-
-After your analysis, output a single JSON object with exactly these seven fields on the LAST LINE of your response (no other text after it):
-{"total_items":N,"done":N,"changed":N,"partial":N,"not_done":N,"unverifiable":N,"summary":"<markdown checklist for PR body>"}
-Counts map one-to-one to the classifications above and sum to total_items. No plan or no actionable items means all counts are zero with the skip reason in summary. Do not classify work as deferred; only the parent can record a user-approved deferral.
 ````
 
 **Parent processing:**

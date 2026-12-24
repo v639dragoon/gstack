@@ -63,8 +63,10 @@ test('coverage generation stops when a pass adds nothing and has an audit-only c
   const allowance = compact(between(coverageTemplate, /^/, '````text'));
   expectTokens(allowance, ['until no gap is left', '30-path/5-tests-per-pass/2-minute'], 'coverage allowance');
   const prompt = coverageTemplate.split('````text\n')[1]?.split('\n````')[0] ?? '';
-  expectTokens(prompt, ['Generation: <allowed|audit-only>.', '"coverage_pct":N,"gaps":N', '"tests_added":["path",...]'], 'coverage child prompt');
-  expectOrdered(prompt, [/audit-only/, '{{TEST_COVERAGE_AUDIT_SHIP}}'], 'coverage child prompt');
+  expectOrdered(prompt, ['sections/test-coverage-audit.md', 'Generation: <allowed|audit-only>.'], 'coverage child prompt');
+  const worker = readTemplate('ship/sections/test-coverage-audit.md.tmpl');
+  expectOrdered(worker, ['{{TEST_COVERAGE_AUDIT_SHIP}}', '{{IMPLEMENTER_DISPATCH_RULES}}', 'LAST LINE'], 'coverage worker');
+  expectTokens(worker, ['"coverage_pct":N,"gaps":N', '"tests_added":["path",...]'], 'coverage worker JSON');
   expectMentions(prompt, [['not', 'commit'], ['not', 'push']], 'coverage child prompt');
 });
 
@@ -227,5 +229,17 @@ test('Step 9.4 checks for a stop before any edit, names its scratch files under 
     expectAbsent(army, ['${RANGE_BASE'], `${host.name} ship review army fallback`);
     const review = generateReviewArmy({ host: host.name, skillName: 'review', tmplPath: '', paths: HOST_PATHS[host.name] });
     expectAbsent(review, ['RANGE_BASE'], `${host.name} /review army`);
+  }
+});
+
+// Value: protects=the ship lead dispatches audits without loading worker methodology; fails_when=a dispatch loses its installed audit path or worker headings leak back into the lead; why_new=the audit payloads now live in separate sections; seam=none; no_claim=agent execution of the dispatch
+test('coverage and plan audit dispatches name worker files and keep methodology in the worker', () => {
+  for (const [name, heading] of [['test-coverage', '### Test Framework Detection'], ['plan-completion', '### Actionable Item Extraction']]) {
+    const lead = readTemplate(`ship/sections/${name}.md`);
+    const dispatch = between(lead, '````text', '````\n\n**Parent processing:**');
+    expect(dispatch).toContain(`~/.claude/skills/gstack/ship/sections/${name}-audit.md`);
+    expect(dispatch).toContain('in full and execute it');
+    expect(lead).not.toContain(heading);
+    expect(readTemplate(`ship/sections/${name}-audit.md`)).toContain(heading);
   }
 });

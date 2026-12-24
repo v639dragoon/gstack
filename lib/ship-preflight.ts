@@ -5,6 +5,7 @@
  * compact result, and stops with STOP: wherever the prose assigns the decision to the
  * agent (a merge conflict, a failing or zero-run lane, the carry route, the Apple target).
  */
+import { readGovernedPolicy } from './review-policy';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -160,8 +161,10 @@ function integrate(cwd: string, base: string, run: string | undefined, r: Report
   else if (pr.status !== 0) { r.add(`CARRY: not checked (gh pr list failed: ${firstLine(pr.stderr)})`); addBranchHistory(); }
   else if (/^\d+$/.test(n)) {
     if (!prSized(cwd, base, n, r)) return false;
-    const carry = bin(cwd, 'gstack-ship-receipt', ['carry', '--pr', n, '--base', base, '--dry-run'], 120_000);
-    const line = (carry.stdout.match(/^CARRY: .*$/m) ?? [`CARRY: check failed (${firstLine(carry.stderr)})`])[0];
+    const carry = readGovernedPolicy(cwd) ? null
+      : bin(cwd, 'gstack-ship-receipt', ['carry', '--pr', n, '--base', base, '--dry-run'], 120_000);
+    const line = carry ? (carry.stdout.match(/^CARRY: .*$/m) ?? [`CARRY: check failed (${firstLine(carry.stderr)})`])[0]
+      : 'CARRY: skipped (governed ship requires a new review pass)';
     r.add(`PR: #${n}`).add(line);
     // R51 per pull request (GST-2673): the rounds earlier heads spent, which Step 9 passes to every plan, and the review this
     // head gets: a product change runs Steps 2-16, whose plan is the merge head's full review; a re-check never carries.

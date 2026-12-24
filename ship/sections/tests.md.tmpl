@@ -1,10 +1,12 @@
 ## Step 4: Test Framework Bootstrap
 
-{{TEST_BOOTSTRAP}}
+{{SHIP_BOOTSTRAP_LEAD}}
 
 ---
 
 ## Step 5: Run tests (on merged code)
+
+For a tracked routing policy, read `sections/governor.md` and plan cycle 0 before selecting lanes.
 
 **Run it:** `~/.claude/skills/gstack/bin/gstack-ship-preflight --tests-only --base <base> --lane <label>=<command>...`
 (or the Step 1 call with lanes). It runs the free pre-gate first, before any lane, eval or
@@ -16,6 +18,13 @@ timeout-only fix and two other routine stops go through `gstack-no-stop record` 
 `refused` stops. `requires-remote` (other platforms; the remote gate under 8 cores) needs
 `gstack-pregate clear` or, under a user cap, `--remote --spend-cap <usd>`. Rerun
 after the final stamp (`gstack-ship-release finish` does); Step 18 refuses a stale one.
+**Run lanes in the background.** Where the host has background commands (Claude Code: `run_in_background: true`),
+start this call that way and wait for its completion notice: lanes outlast the foreground tool limit (10 minutes in
+Claude Code), and a killed call reruns every lane.
+
+Read TESTING.md's Local and Full lanes. Run Local lanes. With `FULL_LANES_REQUIRED=false`, record
+`build: DEFERRED to CI check {CI_BACKSTOP}` and defer Full lanes. Otherwise use the ordinary lane policy.
+Keep the `DETERMINISTIC_GATES` floor: tests, typecheck, build or its CI backstop, gitleaks, redaction, verification, claim-check and pregate.
 
 Use the project's test commands discovered in Step 4 or documented in CLAUDE.md/AGENTS.md. Run every applicable suite; do not assume Rails or Vitest. Pass each as `--lane <label>=<command>`; use the same lane labels and exact commands again in Step 16.
 
@@ -83,26 +92,7 @@ first Read `~/.claude/skills/gstack/ship/sections/measure.md` and rerun that
 shard's file list as it says (diagnostic, not a verdict). Then apply the Test
 Failure Ownership Triage:
 
-{{TEST_FAILURE_TRIAGE}}
-
-**Red base (before T3).** When T1 calls every failure likely pre-existing,
-prove it before asking: write `.gstack/tmp/base-red.json` with your file-write tool
-(`{"lane":"<label>","total":<failures the lane reported>,"failures":[{"id":"<test
-name>","file":"<test file>","signature":"<first error line>"}]}`), then run
-
-```bash
-~/.claude/skills/gstack/bin/gstack-base-red classify --failures .gstack/tmp/base-red.json --base <base> --pause
-```
-
-It reads `base_red` from the base branch's ship policy and reruns those files at
-the base head and at HEAD in scratch worktrees. Exit 0 with `BASE_RED_VERDICT:
-base-red` and `PAUSE: <file>`: skip T3, record the pause file and its cases in
-the invocation record, and continue to Step 6; Step 16 treats exactly these cases
-as this run's waived failures (any other failure is new), and the receipt write
-adds `--base-red <pause file>`, so Step 22 ends `SHIP_PAUSED` with
-`status=incomplete` instead of READY. Exit 1 (`IN_BRANCH:` lines,
-`BASE_RED_UNCONFIGURED`, `BASE_RED_UNNAMED`, `BASE_RED_REPRO_ERROR`): continue T3
-as written.
+{{SECTION:test-failure-triage}}
 
 **Resume a red-base pause.** A parent waits with `gstack-base-red wait --pause
 <file>` (a background operation; `BASE_GREEN:` once a new base head passes the
@@ -146,39 +136,8 @@ for another stack.
   Do not substitute a cheaper development tier. If selection remains uncertain,
   include every plausibly affected suite.
 
-**2. Run the selected command and preserve its exit status.**
+When the selection above requires evals, read the execution section only then:
 
-For the Rails example:
-
-```bash
-set -o pipefail
-EVAL_JUDGE_TIER=full EVAL_VERBOSE=1 bin/test-lane --eval test/evals/<suite>_eval_test.rb 2>&1 | tee /tmp/ship_evals.txt
-```
-
-Use the native command for other stacks. Respect the project's concurrency and
-retry policy. Rails suites sharing a test lane run sequentially; stop on the
-first failure before starting another paid suite.
-
-**Long eval suites (30+ min): launch detached so a turn boundary can't kill them.**
-Use the detached runner and eval lock; set its outer timeout to cover the
-project's declared suite duration and retries. Do not change individual eval
-limits. For a suite whose full bound fits 5400 seconds:
-
-```bash
-~/.claude/skills/gstack/bin/gstack-detach --label ship-evals --lock gstack-evals --timeout 5400 -- <project eval command>
-```
-
-Poll the printed log for `### gstack-detach EXIT=<code> ###`. Silence is not
-success. Retain every configured attempt; skipped or unstarted cases do not
-satisfy coverage.
-
-**3. Check results and save evidence for Step 19.**
-
-- **If any eval fails:** Do not rerun the full gate. Show failures and available
-  costs, then Read `~/.claude/skills/gstack/ship/sections/measure.md` and run its
-  loop for each red case: classify, measure alone, fix at the cause, re-measure,
-  then gate once. **STOP** only at its named-red stop.
-- **If all selected evals pass:** Record actual counts, any reused evidence and
-  its source, and available costs. Continue to Step 7.
+{{SECTION:eval-suites-run}}
 
 ---

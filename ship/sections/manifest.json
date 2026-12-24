@@ -17,6 +17,12 @@
       "trigger": "App Store/TestFlight distribution for an Apple app (Step 0.9)"
     },
     {
+      "id": "governor",
+      "file": "governor.md",
+      "title": "Governed review accounting and policy",
+      "trigger": "a tracked repository routing policy before test lane selection in Step 5"
+    },
+    {
       "id": "tests",
       "file": "tests.md",
       "title": "Test bootstrap, run, triage + eval suites",
@@ -41,10 +47,24 @@
       "trigger": "auditing test coverage of the diff (Step 7)"
     },
     {
+      "id": "test-coverage-audit",
+      "file": "test-coverage-audit.md",
+      "title": "Step 7 audit subagent instructions",
+      "trigger": "read only by the Step 7 audit subagent",
+      "runner_only": true
+    },
+    {
       "id": "plan-completion",
       "file": "plan-completion.md",
       "title": "Plan completion + verification audit (subagent)",
       "trigger": "auditing plan completion, verification, and scope drift (Step 8)"
+    },
+    {
+      "id": "plan-completion-audit",
+      "file": "plan-completion-audit.md",
+      "title": "Step 8 audit subagent instructions",
+      "trigger": "read only by the Step 8 audit subagent",
+      "runner_only": true
     },
     {
       "id": "review-army",
@@ -117,6 +137,27 @@
       "file": "budget-handoff.md",
       "title": "Token budget and fresh-context handoff",
       "trigger": "a token cap is set or verdict=delegate printed (Step 1 on)"
+    },
+    {
+      "id": "test-bootstrap-body",
+      "linked_from_section": true,
+      "file": "test-bootstrap-body.md",
+      "title": "Framework bootstrap B2-B8",
+      "trigger": "bootstrapping a test framework (B2-B8), only when the Step 4 detection requires it"
+    },
+    {
+      "id": "test-failure-triage",
+      "linked_from_section": true,
+      "file": "test-failure-triage.md",
+      "title": "Test failure ownership triage",
+      "trigger": "triaging test failures, only when a Step 5 test run has failures"
+    },
+    {
+      "id": "eval-suites-run",
+      "linked_from_section": true,
+      "file": "eval-suites-run.md",
+      "title": "Run selected eval suites",
+      "trigger": "running eval suites, only when the Step 6 selection requires evals"
     }
   ]
 }

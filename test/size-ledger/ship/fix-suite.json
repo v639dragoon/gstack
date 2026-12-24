@@ -1,0 +1,4 @@
+{
+  "bytes": 886,
+  "why": "Merge upstream 1.114: a P2 is fixed while rounds are left, a cut-off Codex read is finished, the review step goes on only after the required checks clear, cycles count from the first entry only"
+}

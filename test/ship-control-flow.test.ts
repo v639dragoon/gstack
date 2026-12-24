@@ -46,7 +46,8 @@ describe('ship source controller', () => {
     expect(decide).toContain('its `NEXT:` alone picks the next decision: `stop` 2, `full` 3, `done` 4, `platform` 4.');
     expect(compact(read('ship/sections/adversarial.md.tmpl'))).toContain("**Step 9's last full-pass plan governs this step:** run the outside voice only on its `DISPATCH: outside-voice` line");
     const bind = compact(entry.slice(entry.indexOf('## Step 11.5:'), entry.indexOf('## Step 12:')));
-    expect(bind).toContain("Step 11's outside voice needs a record too, or its printed reason for not running; it may describe an earlier tree");
+    expect(bind).toContain('Governed ships require the Step 11 record on this tree.');
+    expect(bind).toContain('Other ships may have a Step 11 record from an earlier tree or a printed reason for skipping it.');
     expect(bind).toContain('`review_freshness` `CURRENT`');
   });
 
@@ -70,7 +71,7 @@ describe('ship source controller', () => {
     expect(text).toContain('integrate (1–3) → test and review (4–11.5) → prepare the release (12–15) → verify frozen content (16) → push and publish (17–21)');
     expectMentions(text, [['not', 'permission', 'children']], 'text');
     expect(review).toContain('**No edits in this pass:**');
-    expectMentions(review, [['only', 'continue', 'clears']], 'review');
+    expect(compact(review)).toContain('Resolve the required-check gate below. Only after it clears may you continue:');
     expectMentions(review, [['blocks', 'failed', 'could not run', 'continuation']], 'review');
     expectMentions(review, [['cannot', 'test/security', 'independent']], 'review');
     expectMentions(text, [['never', 'approvals', 'expands']], 'text');
@@ -257,7 +258,7 @@ describe('ship source controller', () => {
     const fixes = decisions.slice(positions[2], positions[3]);
     expectMentions(fixes, [['before', 'affected', 'pending']], 'fixes');
     expectMentions(fixes, [['approval', 'pre-existing', 'verified']], 'fixes');
-    expectMentions(decisions.slice(positions[3]), [['only', 'continue', 'clears']], 'decisions.slice(positions[3])');
+    expect(compact(decisions.slice(positions[3]))).toContain('Resolve the required-check gate below. Only after it clears may you continue: a governed pass that already completed Steps 10 and 11 to Step 11.5, any other pass to Step 10.');
     expectMentions(review, [['could not run', 'not run', 'never passes']], 'review');
   });
 
@@ -336,7 +337,8 @@ describe('ship source controller', () => {
   //   STOP to the full loop or stage 3 offers only a re-audit or a named risk (GST-444); seam=none; no_claim=the bins' own STOP text
   test('Step 16 routes the scoped-review STOP and the --docs-requested fix (GST-444)', () => {
     const behavior = gate.slice(gate.indexOf('1. **Behavior'), gate.indexOf('2. **Only authored'));
-    expect(behavior).toContain('A STOP naming a scoped-review packet instead takes one reader (no round) and `--context-reviewed` rerun; a blocker is this item.');
+    expect(behavior).toContain('A STOP naming a scoped-review packet follows this full route on governed ships.');
+    expect(behavior).toContain('On other ships it takes one reader (no round) and a `--context-reviewed` rerun; a blocker is this item.');
     const docs = gate.slice(gate.indexOf('### 3.'), gate.indexOf('### 4.'));
     expect(docs).toContain('**A fix the audit\'s result named:** rerun finish with `--docs-requested <path> --docs-result <json>`.');
   });

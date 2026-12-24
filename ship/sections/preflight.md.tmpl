@@ -2,6 +2,10 @@
 
 ### Keep state between steps
 
+Set `VERSION_MODE=$(~/.claude/skills/gstack/bin/gstack-version-mode)` in this checkout.
+In post-merge mode leave VERSION, CHANGELOG.md, and manifest versions untouched.
+Step 12 chooses BUMP_LEVEL and Step 13 rewrites this branch's one fragment.
+
 Keep one private Markdown **invocation record** outside the product tree and save
 its absolute path, with these headings so a paused run can resume:
 - **Release:** versions, `BUMP_LEVEL`, reviewed tree and attempt counts.
@@ -15,7 +19,7 @@ its absolute path, with these headings so a paused run can resume:
 **Budget** (docs/ship-budget.md): no default cap; pass `--token-cap <n>` (or GSTACK_SHIP_TOKEN_CAP) only for an explicit caller/owner cap; `--resume <record>`
 or `--continue <handoff>` re-attach. Step 1 runs `gstack-ship-budget start --record <record>`. With an explicit cap,
 read `~/.claude/skills/gstack/ship/sections/budget-handoff.md`, `check` at each step boundary and dispatch
-batch, obey `verdict=`, `close` before Step 22.
+batch, obey `verdict=`, `close` before Step 22. A Step 1 handoff runs before preflight.
 
 A **receipt** is saved evidence of a check's command, result and consumed content.
 A review's **start token** is the opaque value returned by `gstack-review-log --start`
@@ -139,7 +143,7 @@ not web services already deployed.
 
 The preflight merges the fetched base (`git merge`) so tests and reviews cover the integrated code (`MERGE:`; `up to date` if nothing new; `skipped` under stamp-at-merge).
 
-**Merge conflicts:** `MERGE:` names them. Auto-resolve simple ones (VERSION, schema.rb, CHANGELOG ordering). For complex or ambiguous conflicts, **STOP**: show the choices, ask via AskUserQuestion, wait for the answer before any edit; then commit and rerun the preflight.
+**Merge conflicts:** `MERGE:` names them. Auto-resolve simple ones (schema.rb; VERSION/CHANGELOG only in-branch). Post-merge leaves version files untouched. For complex or ambiguous conflicts, **STOP**: show the choices, ask via AskUserQuestion, wait for the answer before any edit; then commit and rerun the preflight.
 
 **Ship policy:** `POLICY:` is `gstack-ship-policy show-effective --base <base>`
 (docs/ship-policy.md); its `ship:` lines bind Steps 12-16 and history. `RUNTIME_LINES:` goes

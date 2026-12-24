@@ -38,10 +38,16 @@ const ROLES_COMPLETE: [MissingRole] extends [never] ? true : never = true;
 void ROLES_COMPLETE;
 /**
  * D3: per-call context above the host's per-call floor (GSTA-167) that runs the
- * whole /ship in a fresh child, and the one that delegates a heavy segment.
+ * whole /ship in a fresh child, and the one at which a ship already under way
+ * hands its remaining steps on. The second is a ceiling near the window, not a
+ * cost line: a mid-ship handoff costs a fresh session's skill read, verify and
+ * reconcile plus the parent's wait, which is more than finishing in place
+ * (owner ruling 2026-12-12, after one ship handed off at Step 9 at 210k and
+ * again at Step 12 at 328k). 600k leaves the rest of a ship room under a 1M
+ * window without a compaction mid-run.
  */
 export const DELEGATE_START_CALL = 100_000;
-export const DELEGATE_SEGMENT_CALL = 150_000;
+export const DELEGATE_SEGMENT_CALL = 600_000;
 /** Handoffs between the root run and the deepest child; a run at this depth continues instead of handing off. */
 export const MAX_CHAIN_DEPTH = 3;
 /** Segment boundaries (before Step 9, before Step 12) and the last step each segment runs: Steps 7-8 stay with the parent, so the review child reads only what dispatch needs. */

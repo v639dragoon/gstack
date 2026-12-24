@@ -31,23 +31,23 @@ describe('the handoff brief names only the segment\'s sections', () => {
   test('Steps 9-11.5: the step list plus review-army and adversarial only', () => {
     const read = readSection(briefFor('9', '11.5'));
     expect(read).toContain("ship/SKILL.md's step list");
-    for (const s of ['review-army.md', 'adversarial.md', 'budget-handoff.md']) expect(read).toContain(s);
+    for (const s of ['governor.md', 'review-army.md', 'adversarial.md', 'budget-handoff.md']) expect(read).toContain(s);
     for (const s of ['test-coverage.md', 'plan-completion.md', 'changelog.md', 'documentation.md', 'pr-body.md', 'capy-pr.md', 'tests.md']) expect(read).not.toContain(s);
     expect(read).toMatch(/Never read ship\/sections\/preamble\.md in full or docs\/ship-budget\.md/);
   });
 
   test('Steps 12-22: the step list plus changelog, documentation, pr-body and capy-pr', () => {
     const read = readSection(briefFor('12', '22'));
-    for (const s of ['changelog.md', 'documentation.md', 'pr-body.md', 'capy-pr.md', 'budget-handoff.md']) expect(read).toContain(s);
+    for (const s of ['changelog.md', 'documentation.md', 'governor.md', 'pr-body.md', 'capy-pr.md', 'budget-handoff.md']) expect(read).toContain(s);
     for (const s of ['test-coverage.md', 'plan-completion.md', 'review-army.md', 'adversarial.md']) expect(read).not.toContain(s);
     expect(read).toMatch(/Never read ship\/sections\/preamble\.md in full or docs\/ship-budget\.md/);
   });
 
   test('a grandchild segment names only the sections of its own steps', () => {
     expect(segmentSections('0.9', '0.9')).toEqual(['preflight']);
-    expect(segmentSections('9', '11.5')).toEqual(['review-army', 'adversarial', 'release-prep']);
+    expect(segmentSections('9', '11.5')).toEqual(['governor', 'review-army', 'adversarial', 'release-prep']);
     expect(segmentSections('19', '22')).toEqual(['pr-body', 'capy-pr', 'verify-and-push']);
-    expect(segmentSections('0.9', '22')).toEqual(['preflight', 'tests', 'greptile-early', 'test-coverage', 'plan-completion', 'review-army', 'adversarial', 'release-prep', 'changelog', 'documentation', 'verify-and-push', 'pr-body', 'capy-pr']);
+    expect(segmentSections('0.9', '22')).toEqual(['preflight', 'governor', 'tests', 'greptile-early', 'test-coverage', 'plan-completion', 'review-army', 'adversarial', 'release-prep', 'changelog', 'documentation', 'verify-and-push', 'pr-body', 'capy-pr']);
   });
 
   test('a Step 0.9-only handoff includes ship/sections/preflight.md and Steps 0-3 skeleton lines', () => {
@@ -70,7 +70,7 @@ describe('the handoff brief names only the segment\'s sections', () => {
     expect(skill[0]![0]).toBe(lineOf('ship/SKILL.md', '# Ship:'));
     for (const h of ['# Ship:', '## Section self-check', '## Important Rules']) expect(inside(skill, lineOf('ship/SKILL.md', h)), h).toBe(true);
     for (const h of ['## Preamble (run first)', '## Section index']) expect(inside(skill, lineOf('ship/SKILL.md', h)), h).toBe(false);
-    for (const s of ['review-army', 'adversarial', 'budget-handoff']) expect(r[`ship/sections/${s}.md`]).toEqual([[1, total(`ship/sections/${s}.md`)]]);
+    for (const s of ['governor', 'review-army', 'adversarial', 'budget-handoff']) expect(r[`ship/sections/${s}.md`]).toEqual([[1, total(`ship/sections/${s}.md`)]]);
     expect(inside(r['ship/sections/preflight.md']!, lineOf('ship/sections/preflight.md', '### Keep state between steps'))).toBe(true);
     expect(inside(r['ship/sections/preflight.md']!, lineOf('ship/sections/preflight.md', '### Ship control flow'))).toBe(true);
     for (const h of ['## Third-Party Web Actions', '## Step 0:', '## Step 0.9:', '## Step 1:', '## Step 2:', '## Step 3:']) expect(inside(r['ship/sections/preflight.md']!, lineOf('ship/sections/preflight.md', h)), h).toBe(false);
@@ -143,9 +143,19 @@ describe('the handoff brief names only the segment\'s sections', () => {
     const ok = handoff(record(RECORD_HEADINGS));
     expect(ok.code, ok.out + ok.err).toBe(0);
     const read = readSection(fs.readFileSync(ok.out.match(/^HANDOFF: (\S+) /m)![1]!, 'utf8'));
-    expect(read).toContain('review-army.md, adversarial.md, release-prep.md, budget-handoff.md');
+    expect(read).toContain('governor.md, review-army.md, adversarial.md, release-prep.md, budget-handoff.md');
     const refused = handoff(record(RECORD_HEADINGS.filter(x => x !== 'Next steps')));
     expect(refused.code).toBe(2);
     expect(refused.err).toContain('lacks headings: Next steps');
   });
+});
+
+
+test('handoff permits triggered section reads beyond the initial ranges', () => {
+  for (const [from, to] of [['4', '6'], ['9', '11.5']]) {
+    const text = readSection(briefFor(from!, to!));
+    expect(text).toContain('Follow the mandatory conditional Read directives in those sections');
+    expect(text).toContain('their target files are permitted even when not listed in the initial READ: ranges');
+    expect(text).toContain('in one parallel call for the initial read.');
+  }
 });

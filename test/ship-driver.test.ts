@@ -110,9 +110,13 @@ describe('ship/DRIVER.md covers the skeleton', () => {
     }
     expect(doc).toContain('read `sections/documentation.md` and run its audit as written');
     expect(doc).toContain('never shortens a reviewer\'s brief');
-    const prompts = ['review-army', 'adversarial', 'test-coverage', 'plan-completion', 'documentation']
-      .flatMap(sec => [...read(`ship/sections/${sec}.md`).matchAll(/````?text\n([\s\S]*?)\n````?/g)].flatMap(m => m[1]!.split('\n')))
-      .map(l => l.trim()).filter(l => l.length >= 40);
+    const inlinePrompts = ['review-army', 'adversarial', 'test-coverage', 'plan-completion', 'documentation']
+      .flatMap(sec => [...read(`ship/sections/${sec}.md`).matchAll(/````?text\n([\s\S]*?)\n````?/g)].flatMap(m => m[1]!.split('\n')));
+    // Step 7 and 8 now give workers prompt bodies in dedicated section files.
+    const workerPrompts = ['test-coverage-audit', 'plan-completion-audit']
+      .flatMap(sec => read(`ship/sections/${sec}.md`).split('\n'))
+      .filter(line => !line.startsWith('<!--'));
+    const prompts = [...inlinePrompts, ...workerPrompts].map(l => l.trim()).filter(l => l.length >= 40);
     expect(prompts.length).toBeGreaterThan(20);
     expect(prompts.filter(l => doc.includes(l))).toEqual([]);
   });
@@ -227,8 +231,10 @@ describe('variant G: the call plan, observe budget, waits and audit readers (GST
 
   // Value: protects=audits that cannot block (Steps 7, 8, 14.5) run at low effort on AUDIT_MODEL (GST-1439, GST-1449) with their sections' own briefs, and skip their reader when --audit decides them; fails_when=an audit reader inherits the lane's model and effort (#36: the coverage audit alone was 2.45M at Opus), the Capy skill hard-codes a model for Steps 7 and 8 again, or an audit brief is paraphrased;
   //   why_new=audit model routing is new; seam=none; no_claim=the audits' recall
-  test('audit readers run on AUDIT_MODEL at low effort, named for Capy, and Phase 3 dispatches only what READER names', () => {
-    expect(flat(doc)).toContain('Audit readers cannot block (here only 14.5 runs): low effort on `AUDIT_MODEL:`, 14.5 once; findings go to the PR body');
+  test('audit readers use the low-effort model and follow the invocation’s audit plan', () => {
+    expect(flat(doc)).toContain('Use `AUDIT_MODEL:` at low effort and include audit findings in the PR body.');
+    expect(flat(doc)).toContain('Follow `COVERAGE_AUDIT` and `PLAN_COMPLETION`');
+    expect(flat(doc)).toContain('Step 14.5, every ship except `DOC_RELEASE=false`');
     expect(flat(doc)).toContain('`Coverage:` and Step 8\'s line come from `--audit`');
     const capy = read('capy/skill/gstack/SKILL.md');
     expect(capy).toContain('they cannot block, so omit `model`: the pass prints `AUDIT_MODEL:`.');
@@ -289,8 +295,8 @@ describe('STOP anchors', () => {
 });
 
 describe('shape', () => {
-  test('at most 12 KB, no harness vocabulary, and every bin it names exists', () => {
-    expect(Buffer.byteLength(doc)).toBeLessThanOrEqual(12 * 1024);
+  test('driver stays within its measured upstream plus governor budget, names no harness vocabulary, and every bin exists', () => {
+    expect(Buffer.byteLength(doc)).toBeLessThanOrEqual(12908); // v1.102.2 rebase: upstream 12,288 + ours 620 = 12,908 bytes (measured; prior cap 12,922).
     for (const term of ['AskUserQuestion', 'Agent tool', 'PreToolUse', 'SessionStart', '~/.claude', 'run_in_background']) expect(doc).not.toContain(term);
     const named = [...new Set([...doc.matchAll(/(?<!\/)\bgstack-[a-z0-9-]+/g)].map(m => m[0]))];
     expect(named.filter(n => !fs.existsSync(path.join(ROOT, 'bin', n)))).toEqual([]);

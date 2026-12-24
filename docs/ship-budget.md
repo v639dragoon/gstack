@@ -284,10 +284,13 @@ The delegate rule measures context above the host's per-call floor: what one cal
 fresh session with the ship skill loaded, before any /gstack-ship work. The floor is `call_floor` per
 unit in `lib/ship-budget-calibration.json` (150k on Capy, where a fresh thread's calls cost
 150–230k; 40k on Claude Code; 0 for the estimate meter, whose charge is always unknown), or
-`start --call-floor <n>`, which the ledger records and every child inherits. At start, 100k or
-more above the floor delegates the whole /gstack-ship. Before Step 9 and before Step 12, 150k or more
-above the floor (or an unknown charge) delegates the next segment (9–11.5, 12–22). The BUDGET
-line prints `call`, `call_floor` and `above_floor`, so each verdict can be checked:
+`start --call-floor <n>`, which the ledger records and every child inherits. On a metered run
+with an explicit cap, 100k or more above the floor at start can delegate the whole /gstack-ship.
+On Claude Code with a configured 150M cap, the Step 1–22 handoff runs before preflight
+regardless of the measured call.
+Before Steps 9 and 12, handoff requires a measured call at least 600k above the floor. With a
+lower or unknown reading, continue in place. The BUDGET line prints `call`, `call_floor` and
+`above_floor` so each verdict can be checked:
 
 1. `gstack-ship-budget handoff --run <id> --from 12 --to 22 --base origin/<base> --reading <n>` writes a
    brief (mode 0600, under the run directory) with the pins (HEAD, merge base, working tree,

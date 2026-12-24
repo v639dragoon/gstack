@@ -158,8 +158,8 @@ export function writeReturnFile(file: string, lines: string[]): void {
 
 /**
  * Admission and the delegate rule for one boundary; reserves the admitted work
- * under a cap (a dispatch batch goes to admitBatch). The rule compares the call's context above the host floor (an
- * unknown charge delegates at a segment boundary, never at start). A light diff
+ * under a cap (a dispatch batch goes to admitBatch). The rule compares the measured
+ * context above the host floor. An unknown charge continues in place. A light diff
  * whose segment costs less than a child keeps it (keepsSmallRun). A child
  * never stops on it: after a completed step it hands its remaining steps to a
  * grandchild, and before one, at the maximum depth or past its segment it
@@ -179,7 +179,8 @@ export function decide(l: Ledger, step: string, next: Next, call: number | null,
   const boundary = (startThreshold ? next.step === '1' : next.step in SEGMENTS && next.step !== '1');
   const to = l.parent ? l.parent.to : SEGMENTS[next.step]!;
   const small = boundary && !startThreshold ? keepsSmallRun(loadCalibration(l.calibration), { runtimeLines, from: next.step, to, call }) : null;
-  const wants = l.cap !== null && boundary && !small && (above === null ? !startThreshold && !l.parent_metered : above >= threshold);
+  const configuredStepOneHandoff = startThreshold && l.meter.contract.meter === 'claude' && l.cap === 150_000_000;
+  const wants = l.cap !== null && boundary && !small && (configuredStepOneHandoff || (above !== null && above >= threshold));
   const depth = l.depth ?? (l.parent ? 1 : 0);
   const hold = !wants || !l.parent ? undefined
     : !l.steps_done?.length ? 'no step completed since verify-handoff'

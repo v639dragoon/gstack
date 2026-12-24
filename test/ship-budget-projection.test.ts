@@ -235,7 +235,7 @@ describe('the gate fixes from /ship review (GST-101)', () => {
     for (const [i, step] of ['1', '2', '3'].entries()) sb(['--step', step, '--next', String(i + 2), '--reading', String(300_000 * (i + 1)), '--prior-reading', String(300_000 * i + 200_000)]);
     const d = h.field(sb(['--step', '4', '--next', 'dispatch:specialist', '--reading', '1200000', '--prior-reading', '1100000']).out, 'RESERVATION', 'id');
     expect(h.reviewLog(['--start', 'review', '--reservation', d]).code).toBe(0);
-    const c = sb(['--step', '4', '--next', '12', '--reading', '8000000', '--returned', d]);
+    const c = sb(['--step', '4', '--next', '12', '--reading', '8000000', '--prior-reading', '7200000', '--returned', d]);
     expect(h.field(c.out, 'BUDGET', 'verdict')).toBe('delegate');
     const tail = Number(h.field(c.out, 'BUDGET', 'tail'));
     expect(cap - 8_000_000).toBeLessThan(2_000_000 + K.stop_overhead);

@@ -140,9 +140,10 @@ describe('unattended /gstack-ship fail-closed no-push and no-new-PR boundary', (
     expect(lineOf(finNormal.stdout, 'NEXT')).toContain('unattended runs skip push and go to Step 18');
   });
 
-  test('negative controls: interactive and authorized parent/supervisor sessions push to bare origin and open new PRs', () => {
+  test('negative controls: spawned, interactive and authorized parent/supervisor sessions push to bare origin and open new PRs', () => {
     for (const [label, sessionKind, hookConfig] of [
       ['interactive', 'interactive', 'disabled-prompted'],
+      ['spawned', 'spawned', 'enabled'],
       ['parent/supervisor', '', 'enabled'],
     ] as const) {
       const { f, ghLog, titleFile, bodyFile } = setupFixture({ hookConfig });

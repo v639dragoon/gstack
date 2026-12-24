@@ -1,11 +1,13 @@
 ## Step 11.5: Bind the reviews
 
+On a governed ship, require the Step 11.5 completion gate in `sections/governor.md`. Bind the Step 9 and Codex rows to the same reviewed tree, then save the outside-voice record for Step 19.
+
 When Step 9 started no reviewer there is no review to bind. Save the tree `~/.claude/skills/gstack/bin/gstack-wtree` prints and the merge base for Step 16, then go to Step 12.
 
 1. **Select the review.** Run `~/.claude/skills/gstack/bin/gstack-review-read`.
    Select this invocation's final Step 9 record (`skill:"review"`, `via:"ship"`), the Red Team's. Match it to its saved
-   handle, original token and source; reject older records. Step 11's outside voice needs a record too, or its
-   printed reason for not running; it may describe an earlier tree, because only the Red Team reads a fix.
+   handle, original token and source; reject older records. Governed ships require the Step 11 record on this tree.
+   Other ships may have a Step 11 record from an earlier tree or a printed reason for skipping it.
 2. **Compare its content.** The Step 9 record's `review_binding.start_wtree` and
    `review_binding.end_wtree` must match, with `review_freshness` `CURRENT`. A mismatch or missing record/field blocks release:
    report **Review records missing or mismatched** and insert `9 → 10 → 11 → 11.5`
@@ -19,6 +21,11 @@ When Step 9 started no reviewer there is no review to bind. Save the tree `~/.cl
 
 ## Step 12: Version bump (auto-decide)
 
+**Post-merge:** Choose `BUMP_LEVEL` in item 2, including MINOR/MAJOR questions,
+then pass it to the one call below.
+Skip classify/write/repair, `gstack-next-version`, queue, and `NEW_VERSION`.
+**In-branch:** The command follows policy or items 1–5.
+
 Item 3 needs `BUMP_LEVEL`: reuse this invocation's saved level. Else FRESH
 chooses it in item 2 and ALREADY_BUMPED derives it in item 1.
 
@@ -29,6 +36,8 @@ runs items 1 and 3–5; item commands serve only a `STOP:`, which names its reru
 `VERSION: skipped` or `VERSION: <v> kept (…; no write)` ends Step 12 with
 `NEW_VERSION` unset: Step 13 follows its `NEXT:`; Steps 18 and 20 take NO_VERSION's branch
 (`kept`: VERSION stays `<v>`).
+The command handles `ship: queue_mode stamp-at-merge` through `VERSION: skipped`.
+Post-merge keeps its fragment workflow even with ship policy; never assign a version on that branch. Other policy gates apply.
 
 1. **Classify state** — pure reader, never writes:
    ```bash
@@ -132,7 +141,7 @@ write failures are non-blocking.
 
 ## Step 14.5: Documentation audit (every ship)
 
-**Doc-sync invariant:** Every ship dispatches the /document-release subagent before final
+**Doc-sync invariant:** Unless the governor prints `DOC_RELEASE=false`, every ship dispatches the /document-release subagent before final
 commit/verification/publication, including reruns, already-pushed branches, existing PRs and docs-only changes, but not a Step 1 carry.
 No edits means an executed audit, not a skip; report the section's verified outcome.
 
@@ -149,4 +158,6 @@ Make bisectable commits; if already committed, continue to Step 16. Never create
 3. Subject: the change for a user in plain words, issue code last; brief body;
    trailers last (a user-named issue: `Fixes: #<n>`). Leave VERSION, CHANGELOG/fragment, TODOS.md
    and the digest uncommitted: Step 16's `finish` commits them last with
-   `--trailer '{{CO_AUTHOR_TRAILER}}'`. Do not add a Git tag.
+   `--trailer '{{CO_AUTHOR_TRAILER}}'`. Do not create a Git tag.
+
+   Post-merge: `finish` commits the fragment with the co-author trailer; never stage version files.

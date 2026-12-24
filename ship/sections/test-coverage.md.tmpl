@@ -10,9 +10,11 @@ documented fallback, after a failed subagent has stopped. The Step 7 and 8 audit
 cannot block, so they run at `light` effort on the same model family (the host
 default when `gstack-config get review_effort_tiers` prints `off`).
 
-Dispatch the audit through Agent with `subagent_type: "general-purpose"` and
+Dispatch the audit through Agent with `subagent_type: "general-purpose"`, `model: "sonnet"` and
 `run_in_background: false`, using the shared foreground-dispatch rule above.
 Wait for its LAST-line JSON before applying the coverage gate.
+
+Governed: apply the coverage-audit dispatch and verdict in `sections/governor.md`. Carry `COVERAGE_RATING`, `AUDIT_REUSE`, `FULL_LANES_REQUIRED`, and `CI_BACKSTOP`.
 
 **Generation allowance:** generation stays allowed until no gap is left, a finished pass
 keeps no added or extended test, or the user decides at the coverage gate. After that, audit only.
@@ -31,22 +33,28 @@ find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'gstack-base-control.*' -mmin +10 2>/de
 ```
 
 ````text
+Read `~/.claude/skills/gstack/ship/sections/test-coverage-audit.md` in full and execute it with these per-run inputs:
+
+Base branch: `<base>`. Wherever that file says `<base>`, use this value.
+
+Step 4 framework/bootstrap decision: <decision>. Permitted paths/commands: <paths/commands>. Remaining gaps: <gaps>.
+CLAUDE.md `## Test Coverage` values: Generation cap: <value>; Base control: <value>; Base control budget: <value>.
+
 You are running a ship-workflow test coverage audit. Run `git diff origin/<base>` to include uncommitted tracked changes; also read relevant non-ignored untracked source/tests. Do not commit or push. Perform only this audit; return unresolved user decisions to the parent instead of asking or advancing to another workflow step.
 
+COVERAGE_RATING: <true|false>.
 Generation: <allowed|audit-only>. Audit-only overrides every generation instruction below.
-
-{{TEST_COVERAGE_AUDIT_SHIP}}
-
-Rules for the implementing agent:
-{{IMPLEMENTER_DISPATCH_RULES}}
-Report any such change in the prose before the JSON line; the JSON fields below are unchanged.
-
-After your analysis, output a single JSON object on the LAST LINE of your response (no other text after it):
-{"coverage_pct":N,"gaps":N,"diagram":"<full markdown coverage diagram for PR body>","tests_added":["path",...],"coverage_pct_value":N,"weak_gaps":[{"path":"...","existing_test":"...","reason":"star_one|gate_failed|unrated"}],"tests_extended":["path",...],"tests_rejected":[{"path_or_gap":"...","reason_code":"...","reason":"..."}],"regression_proof":{"red_at_head":N,"base_green":N,"base_unavailable":N}}
-`coverage_pct` is Y (paths with any test), `coverage_pct_value` is X (paths with a ★★/★★★ test), `gaps` counts only paths with no test. Use null for an undetermined or skipped coverage percentage, not zero. Include every remaining gap in the diagram so the parent can target the next pass.
 ````
 
 **Parent processing:**
+
+Use the audit worker’s diagram legend when reading its evidence.
+
+```text
+Legend: ★★★ behavior + edge + error  |  ★★ happy path  |  ★ smoke check
+[→E2E] = needs integration test  |  [→EVAL] = needs LLM eval
+```
+
 
 1. Read the subagent's final output. Parse the LAST line as JSON.
 2. Store `coverage_pct`, `coverage_pct_value`, `gaps`, `weak_gaps`, `tests_added`,
@@ -83,8 +91,9 @@ After your analysis, output a single JSON object on the LAST LINE of your respon
 
    No `tests_rejected` path may remain on disk as a new file. If every test written in
    a pass is rejected, print {{TEST_VALUE_MESSAGE:allRejected}}
-4. **Rating dispatch.** When this run wrote tests that survived the machine checks,
-   dispatch one read-only Agent (`subagent_type: "general-purpose"`,
+4. **Rating dispatch.** With `COVERAGE_RATING=false`, use the Star rating: off path
+   and `coverage_pct`, retaining gaps and value cards. Otherwise, when this run wrote tests that survived the machine checks,
+   dispatch one read-only Agent (`subagent_type: "general-purpose"`, `model: "sonnet"`,
    `run_in_background: false`) with no generation permission; it uses no generation
    pass. Give it the diagram and the surviving test paths. It rates each against the
    ★ rubric and the test value bar and returns a LAST-line JSON

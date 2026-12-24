@@ -59,10 +59,10 @@ export function recordSection(text: string, name: string): string[] | undefined 
 
 /** The ship sections each step reads (ship/sections/manifest.json); conditional ones (apple-release, measure, greptile, shared-code-reuse, handoff) load only when their trigger fires. */
 const STEP_SECTIONS: Record<string, string[]> = {
-  '0.9': ['preflight'], '1': ['preflight'], '2': ['preflight'], '3': ['preflight'],
-  '4': ['tests'], '5': ['tests'], '6': ['tests'], '6.5': ['greptile-early'], '7': ['test-coverage'], '8': ['plan-completion'], '9': ['review-army'],
+  '0.9': ['preflight'], '1': ['preflight', 'governor'], '2': ['preflight'], '3': ['preflight'],
+  '4': ['tests'], '5': ['tests'], '6': ['tests'], '6.5': ['greptile-early'], '7': ['test-coverage'], '8': ['plan-completion'], '9': ['governor', 'review-army'],
   '11': ['adversarial'], '11.5': ['release-prep'], '12': ['release-prep'], '13': ['changelog'], '14': ['release-prep'], '14.5': ['release-prep', 'documentation'], '15': ['release-prep'],
-  '16': ['verify-and-push'], '17': ['verify-and-push'], '18': ['verify-and-push', 'pr-body', 'capy-pr'], '19': ['pr-body', 'capy-pr'], '20': ['verify-and-push'], '21': ['verify-and-push'], '22': ['verify-and-push'],
+  '16': ['governor', 'verify-and-push'], '17': ['verify-and-push'], '18': ['verify-and-push', 'pr-body', 'capy-pr'], '19': ['pr-body', 'capy-pr'], '20': ['verify-and-push'], '21': ['verify-and-push'], '22': ['verify-and-push'],
 };
 
 /** The sections a child running Steps from..to reads (GSTA-167): its own steps' only. */
@@ -145,7 +145,7 @@ function brief(l: Ledger, h: Omit<Handoff, 'sha'>, pins: Record<string, unknown>
     `3. Run /gstack-ship --continue <this file> for Steps ${h.from}-${h.to} only, under the printed child run: \`check\` at every boundary and before every dispatch batch, obeying \`verdict=\`. The context rule never stops you: \`verdict=delegate\` hands your remaining steps to a fresh child the same way (ship/sections/budget-handoff.md), and a \`CONTEXT_HIGH:\` note means continue. This run is at chain depth ${h.depth} of ${MAX_CHAIN_DEPTH}.`,
     block.launch_file ? `4. Source the launch file \`${block.launch_file}\` in every shell that runs a gstack command (its path only; never print its values).` : '4. No GSTACK_LAUNCH_FILE was named.', '',
     '## Read', '',
-    `Only ship/SKILL.md's step list${segmentSections(h.from, h.to).includes('preflight') ? '' : ', preflight.md\'s Ship control flow,'} and, under ship/sections/, ${[...segmentSections(h.from, h.to), 'budget-handoff'].map(s => s + '.md').join(', ')}; a conditional section only when its manifest.json trigger fires. Never read ship/sections/preamble.md in full or docs/ship-budget.md: budget-handoff.md is the whole budget procedure. Read only the \`READ:\` ranges below (\`path:first-last\`, from the gstack install root), in one parallel call.`, '', ...readRanges(h.from, h.to), '',
+    `Only ship/SKILL.md's step list${segmentSections(h.from, h.to).includes('preflight') ? '' : ', preflight.md\'s Ship control flow,'} and, under ship/sections/, ${[...segmentSections(h.from, h.to), 'budget-handoff'].map(s => s + '.md').join(', ')}; a conditional section only when its manifest.json trigger fires. Follow the mandatory conditional Read directives in those sections; their target files are permitted even when not listed in the initial READ: ranges. Never read ship/sections/preamble.md in full or docs/ship-budget.md: budget-handoff.md is the whole budget procedure. Read only the \`READ:\` ranges below (\`path:first-last\`, from the gstack install root), in one parallel call for the initial read.`, '', ...readRanges(h.from, h.to), '',
     '## Record', '', `You are the only writer of \`${l.record}\` during this segment. It keeps its six headings (${RECORD_HEADINGS.join(', ')}). Original start tokens: ${tokens.join(', ') || 'none'}.`, '',
     '## Decisions and approvals in scope (verbatim from the record)', '', ...(recordSection(recordText, 'Decisions') ?? ['(none recorded)']), '',
     '## Budget', '', `Sub-cap ${h.sub_cap} ${block.unit} (meter=${block.meter}); the parent keeps a ${l.tail} tail reserve. Ledger: ${l.file}. On Capy pass no --reading or --credits: the parent charges child_used from its own counter around your work. Elsewhere the parent charges child_used from the BUDGET used= your return prints.`, '',
