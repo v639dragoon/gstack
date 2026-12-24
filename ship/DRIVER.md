@@ -10,7 +10,7 @@ outputs verbatim. Model keeps judgment, fixes, CHANGELOG, PR prose, gates, repor
 `STOP:` (exit 3) stops the call; `NEXT:` names the next act. Read sections only when sent, never
 up front. A STOP or decision this file does not cover: read `ship/SKILL.md` at that step, return. Unattended: take rec options (logged); gates/approvals stay pending and end the run, except `gstack-no-stop`. Record (`--record`, write its six headings at Phase 1): **Checks** (Phases 2-4: lanes, pregate, evals, `Coverage:` and Step 8's `--audit` line), **Decisions** (any phase: Q&A), **Reviews** (Phases 3-5: plan, tokens, `Pre-Landing Review:`, `Gate edits:`, tree), **Release** (Phases 5-7: version, CHANGELOG, commits), **Documentation** (Step 14.5), **Next steps** (every phase).
 
-**Reviewers are the sections' own.** Every reviewer brief, severity/confidence rule and gate comes verbatim from its section; this file never shortens a reviewer's brief. A blocking reader's prompt is its `gstack-review-dispatch render` file, unchanged; findings reach `merged.jsonl` only via `collect`; `judge` refuses a drop or downgrade. Audit readers cannot block (here only 14.5 runs): low effort on `AUDIT_MODEL:`, 14.5 once; findings go to the PR body.
+**Reviewers are the sections' own.** This file never shortens a reviewer's brief. A blocking reader's prompt is its `gstack-review-dispatch render` file, unchanged. Findings enter `merged.jsonl` only via `collect`; `judge` refuses a drop or downgrade. Use `AUDIT_MODEL:` at low effort and include audit findings in the PR body.
 
 **Calls.** One pass with no fixes is 9 calls: Phases 1-8 and the report; at most 12 with STOP/repeat, plus a keep-alive per 200 s waited under ~80 min (longer: one wait; no 10-15m polls).
 
@@ -42,24 +42,25 @@ Install check, this file. Once local tests pass, open the PR and run `/gstack-sh
 `gstack-ship-budget start --record <rec> --mode observe [--token-cap <n>] --reading R --credits C`, then
 `gstack-ship-preflight --base <base> --run <run dir name> --lane <label>=<test command>...`. `CARRY: carried` ends the run on its `GSTACK_RESULT:`
 line. `ship_lanes_from`: parent pushes early (`sections/tests.md#ci-carry`). Lane passes on `tests_ran: N`, exit 0 (`0` = ZERO-RUN; `unknown` = count unavailable).
-In-branch fails stop; after repair rerun `--tests-only`.
+Governed: read `sections/governor.md` before Step 5. In-branch fails stop; after repair rerun `--tests-only`.
 `requires-remote` needs `gstack-pregate clear` before Step 18. Prompt/eval edits: eval selector + pre-merge (detached >30m); else `evals: none affected`.
-Auto-escalate (opt-in, default off): `gstack-models classify --git-diff --base origin/<base> --builder-provider <p>` (keep review plan's outside voice; `review_model_id` if `review_cross_family`, explicit `--cap-usd` if set). Step 6.5 runs only if `gstack-greptile-early detect` finds
-Greptile. Then `gstack-ship-preflight --audit --base <base> --out <run dir>` writes the diff once
+Auto-escalate (opt-in, default off): `gstack-models classify --git-diff --base origin/<base> --builder-provider <p>` (keep review plan's outside voice; `review_model_id` if `review_cross_family`, explicit `--cap-usd` if set). Step 6.5 runs only if `gstack-greptile-early detect` finds Greptile. Check `GREPTILE` first.
+Then `gstack-ship-preflight --audit --base <base> --out <run dir>` writes the diff once
 (`CONTEXT:`) and the TODOS.md items on touched paths (`TODOS:`); prints the coverage map,
-plan candidates and `READER: coverage=<needed|none> plan=<needed|none>`; Phase 3 never runs the coverage reader; the plan reader only on `plan=needed`.
+plan candidates and `READER: coverage=<needed|none> plan=<needed|none>`; on ungoverned ships, Phase 3 never runs the coverage reader; the plan reader only on `plan=needed`.
 A plan agreed only in conversation reads `plan=none`: before `--audit`, write it to `.gstack/plans/<branch>.md` naming the branch.
 Never read TODOS.md or the full diff into the parent. A `PERSIST:` hint never replaces Step 9.
 
 ## 3. Audits and review: Steps 7, 8, 9, 9.1, 9.2, 9.2.1
 
-One program: `--audit`'s lines and the pass (above): Steps 9-9.2 from `sections/review-army.md` as written. Skipped: the Step 7
-reader (`sections/test-coverage.md`, GST-3562 K); on `plan=none` also Step 8's (`sections/plan-completion.md`) and 9.2.1 (L), else
-both run as written. `Coverage:` and Step 8's line come from `--audit`.
+One program: `--audit`'s lines and the pass (above): Steps 9-9.2 from `sections/review-army.md` as written.
+Governed: pass RUN_ID/CYCLE. Follow `COVERAGE_AUDIT` and `PLAN_COMPLETION` in `sections/test-coverage.md` and `sections/plan-completion.md`; keep the no-plan check.
+Otherwise skip the Step 7 reader (K); on `plan=none` also Step 8's (`sections/plan-completion.md`) and 9.2.1 (L), else both run as written. `Coverage:` and Step 8's line come from `--audit`.
 
 ## 4. Judgment: Steps 8.1, 8.2, 9.3, 9.4 and Step 11
 
-No reviewer started (Step 9): skip 11 and binding.
+Only an ungoverned no-review ship skips Step 11 and binding.
+Governed: run staged `governed-voice` before edits and log `OUTSIDE_RECORD:`. After a clean pass go to Step 11.5.
 On `plan=none` Steps 8.1, 8.2 and 9.2.1 are skipped (L). The gate scan, Steps
 9.3, 9.4 and the repeat decision as written (`JUDGMENT: ok` before any fix), fixes and persistence in
 one program. Prints `Pre-Landing Review:`, `Gate edits:`. `NEXT: stop` stops; `full`
@@ -69,20 +70,20 @@ one program. Prints `Pre-Landing Review:`, `Gate edits:`. `NEXT: stop` stops; `f
 
 ## 5. Voices, bind and version: Steps 11, 11.5, 12
 
-Judge the voices; missing outside coverage is `unavailable`, never clean; queued fixes rerun Phases
-3-4 (unless stopped). On `REVIEW_BLOCKED:`: `stop --ledger <f>` + `result` (no receipt). Then `gstack-review-dispatch verify` (`VERIFY: clean`) and `gstack-review-read`: the Step 9 row (Red Team) covers the final tree (`CURRENT`); save it (or `--stop`'s) + base `<b>`.
+Judge, then `gstack-review-dispatch verify` (`VERIFY: clean`) with `--outside-voice-out`. Save its ledger. Missing coverage is `unavailable`, never clean. Fixes rerun Phases 3–4. On `REVIEW_BLOCKED:`: `stop --ledger <f>` + `result` (no receipt). In `gstack-review-read`, save the Step 9 row for the final tree (`CURRENT`) and its base. Governed: require `complete --require-audits`.
 `gstack-ship-release version --base <base> [--bump micro|patch] --why '<line>'`; MINOR, MAJOR, `BUMP_ANSWER_REQUIRED`:
 approvals; `VERSION: skipped|kept`: no write.
 
 ## 6. Notes and documentation: Steps 13, 14, 14.5
 
-Step 13: user entry where `NEXT:` says;
-`gstack-prose-lint <it> --base origin/<base>` (warns; rewrite once). Step 14 is skipped (L). Step 14.5, every ship: read `sections/documentation.md` and run its audit as written, as
+Step 13: user entry where `NEXT:` says; README-switched post-merge mode adds `bump: <BUMP_LEVEL>` to the branch fragment and leaves VERSION for the post-merge hook.
+`gstack-prose-lint <it> --base origin/<base>` (warns; rewrite once). Step 14 is skipped (L). Step 14.5, every ship except `DOC_RELEASE=false`: read `sections/documentation.md` and run its audit as written, as
 one program (above), then `gstack-ship-receipt docs-caps --base <base>`; print `Documentation:`.
 Recheck what changed, as often as needed. Edit discovered docs only, never `SKILL.md`/`.tmpl` (new round).
 
 ## 7. Release: Steps 15, 16, 17
 
+Governed: follow Step 16 for carry or re-review and final completion.
 Commit bisectably; `gstack-ship-release finish --base <base> --reviewed-tree <t> --reviewed-base <b>
 --docs-post <post> --lane ... [--build <cmd>] --trailer '<t>' [--plan <line>]`: `PLAN:`, `ROUTE:`, `DOCS:`, `EVIDENCE:` (FRESH;
 STALE or MISSING reruns once), `PREGATE:`; print them, the last `Gate edits:` and each `tests_ran`. Unattended (`UNATTENDED_SHIP:`): skip Step 17 push and guard block (`HOOK_STATE:`, `HOOKS_IN_GIT_DIR:`, `PREPUSH_PROMPTED:`); `gstack-ship-release push` refuses (`PUSH: failed`). Never force-push. After parent push, `EVIDENCE: DEFERRED` runs `accept` (`NEXT:`); final-head repo gates run with CI.
@@ -91,6 +92,7 @@ STALE or MISSING reruns once), `PREGATE:`; print them, the last `Gate edits:` an
 
 - Step 18: the open-PR lookup; a plain `v<NEW_VERSION> ` title (`gstack-plain-title check` warns only). `UNATTENDED_SHIP:` updates an open PR at HEAD only (no push/`pr-create`), else Step 18-H.
 - Step 19 body: plain lead, `sections/pr-body.md`, led under `CAPY_PR: on` (Step 19-C) by What changed/Why/Blast radius; Agent notes last (receipt, `gstack-approvals render --plan`, `REVIEW_LOOP:`). `gstack-prose-lint <top> --sections 'Why,Summary,Blast radius'` (warns only); `gstack-issue-links`; `gstack-review-scope summary --since "$REVIEW_SINCE" --run <dir> && gstack-ship-receipt write --pr <n> --run <run dir name> --base <base> --gate @<f> --pregate <f> --issues @<f> --review-loop @<f> --docs @<f> --budget-record <rec> [--review-exclude <d>] [--outside-voice @<f>] --body <body>`; `gstack-post pr-body` and `pr-title` (open PR at pushed HEAD only; no `pr-create`). `SHIP_RECEIPT:` opens your report.
+- Governed: also pass `--governed-voice-ledger <file>` with `--outside-voice`; when `DOC_RELEASE=false` use the Step 19 skip line and omit `--docs`.
 - Steps 20-21 are skipped (L; no /retro row).
 - Step 22: `gstack-ship-budget close --reading R --credits C` (report `BUDGET_FINAL:`, `BUDGET_TIMELINE:`, any `METER:` line), then `gstack-ship-receipt result --pr <n>`: `GSTACK_RESULT: skill=ship status=complete head=<sha> run=<dir>`. Merge queue: `gstack-ship-queue ready --pr <n> [--screen|--no-screen]` at pushed head; paste output.
 
@@ -101,7 +103,7 @@ STALE or MISSING reruns once), `PREGATE:`; print them, the last `Gate edits:` an
 - `DISTRIBUTION: candidates=`: `sections/preflight.md#step-2-distribution-pipeline-check`
 - `APPLE:` with a store ask: `sections/apple-release.md#apple-app-store-release`
 - `pregate fail` or `incomplete`: `sections/tests.md#step-5-run-tests-on-merged-code`
-- a failed or zero-run lane: `sections/tests.md#test-failure-ownership-triage`
+- a failed or zero-run lane: `sections/test-failure-triage.md#test-failure-ownership-triage`
 - a red eval or a failed free-suite shard: `sections/measure.md#measure-then-fix-loop-a-red-paid-eval-or-a-failed-free-suite-shard`
 - Greptile found: `sections/greptile-early.md#step-65-early-greptile-pr-after-the-free-tests-pass`
 - Step 10 with a PR: `sections/greptile.md#step-10-address-review-bot-comments-if-pr-exists`

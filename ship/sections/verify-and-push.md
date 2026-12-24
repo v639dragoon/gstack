@@ -11,8 +11,16 @@ stage 1 and complete all five stages before Step 17. Content-preserving commits 
 **One call for stages 1–4:** `~/.claude/skills/gstack/bin/gstack-ship-release finish --base <base> --reviewed-tree <tree> --reviewed-base <mb> --docs-post <audit-id>-post.json --lane <label>=<Step 5 command>... [--build <cmd>]... --trailer '<trailer>' [--plan "<Plan line>"] [--host <platform>]`
 also makes Step 15's item-3 commit and runs the pregate (`--docs-rechecked`,
 `--no-lanes-approved` record stage 2.2 and Step 5's approval).
+Start `finish` and `accept` in the background where the host can (Claude Code: `run_in_background: true`) and wait
+for the notice; a call killed at the tool limit reruns every lane.
 
 ### 1. Finish writers and prepare outputs
+
+Run Local lanes, generators and typecheck. With `NON_CODE_DELTA=true`, run the governor's
+`rerun-check "$RUN_ID" --cycle "$CYCLE"` before choosing lanes. Only `TEST_ONLY=true` or
+`DOC_ONLY=true` with `FULL_RERUN=false` selects Local lanes only pending the carry proof.
+With `FULL_LANES_REQUIRED=false`, report `build: DEFERRED to CI check {CI_BACKSTOP}`. Otherwise
+run Full lanes unless the approved CI or non-code route applies. Generator changes to source take route 1.
 
 Before `finish`, confirm every writer (the docs child too) completed or terminated;
 an acknowledged timeout or cancellation alone means STOP until confirmed.
@@ -29,14 +37,21 @@ missing** with the command, error and repair. Never invent a substitute command.
 by `~/.claude/skills/gstack/bin/gstack-wtree`) and prints `ROUTE:`. No saved tree: pass `review_binding.end_wtree` from Step 11.5's bound Step 9 record;
 with none, insert `9 → 10 → 11 → 11.5`.
 
+Governed non-code route: with either `TEST_ONLY=true` or `DOC_ONLY=true` and `FULL_RERUN=false`, run
+`gstack-review-budget carry-forward "$RUN_ID" --cycle "$CYCLE"` then
+`gstack-review-log --carry-forward "$RUN_ID"`. Require both, save the reviewed tree and audit id,
+verify the delta and refresh Local receipts. Keep Full receipts STALE with the original results and proof.
+Run `complete "$RUN_ID" --cycle "$CYCLE" --require-audits` again. Require exit 0 and `COMPLETE=true`; on exit 2 retain `INCOMPLETE=` and stop. A protected-surface
+change takes route 1. On resume use terminal reviewer verdicts only when `gstack-review-budget resume` verifies their binding.
+
 Its `STOP:` names the route:
 
 1. **Behavior, tests or build inputs changed:** Prompts/templates count as behavior.
    Insert `5–11.5 → 12–14 → 16` before the pending Step 17. It excludes Step 14.5 (a rebuild
    can change generated docs; compare before stage 3) and Step 15 (`finish` STOPs on an uncommitted
    non-release file: commit it per Step 15, rerun). Its Step 9 plans with `gstack-review-plan --post-review`.
-   A STOP naming a scoped-review packet
-   instead takes one reader (no round) and `--context-reviewed` rerun; a blocker is this item.
+   A STOP naming a scoped-review packet follows this full route on governed ships.
+   On other ships it takes one reader (no round) and a `--context-reviewed` rerun; a blocker is this item.
 2. **Only authored docs or release metadata changed:** Keep Step 8's original child
    report and counts. Recheck affected plan items by their recorded verification and
    log current evidence. If a classification is no
@@ -46,6 +61,8 @@ Its `STOP:` names the route:
    stage 3 without a new code review.
 
 ### 3. Resolve documentation freshness
+
+With `DOC_RELEASE=false`, record `Documentation: skipped (tier A/B, no doc-impact)`, check the saved read-only snapshot and continue to stage 4. A validated `AUDIT_REUSE=true` report remains accepted for release-metadata-only changes.
 
 Compare the base and hashes of the selected release paths, generated
 outputs and docs/templates with Step 14.5's saved values. An audit
@@ -72,6 +89,8 @@ Child return is not acceptance.
 
 ### 4. Verify the frozen candidate
 
+On governed runs require the final `complete --require-audits --final` in `sections/governor.md`.
+
 Freeze inputs through verification and push. Run declared docs/link/generated-file
 checks; report any that are unavailable.
 
@@ -80,7 +99,8 @@ and parameters (for a model judge, the complete expanded request and rubric); un
 rerun. Cite the original command, result, timestamp and log; never resample. Mandatory reviews still run.
 
 **Check each test lane's receipt as well.** `finish` checks every `--lane` as
-`--label <lane> --expect-cmd '<exact Step 5 command>'`, like this example:
+`--label <lane> --expect-cmd '<exact Step 5 command>'`. Post-merge permits only
+`--allow-paths "$FRAGMENT_PATH"` (exact path). Below is in-branch.
 
 ```bash
 ~/.claude/skills/gstack/bin/gstack-evidence check --label tests --expect-cmd '<tests>' --label vitest --expect-cmd '<vitest>' --max-age 24 --allow-paths CHANGELOG.md,VERSION,package.json,agents-digest/gstack-AGENTS.md
@@ -96,6 +116,12 @@ make evidence STALE even without a new code review.
 | ZERO-RUN: the receipt's `tests_ran` is 0 | STALE-equivalent: use Step 5's ZERO-RUN triage (a failed lane), never FRESH, even with exit 0. |
 | `tests_ran: unknown` | Non-blocking: keep the exit-0 verdict, cite the lane as `count unavailable`. Never record it as ZERO-RUN or as a counted pass. |
 | Only receipt storage/readback failed | Prove unchanged final content, the same command and valid age from the successful run's evidence. Cite its exact command, exit, timestamp and log as **ledger unavailable**, never FRESH. Without that proof, use STALE/MISSING. |
+
+Include only lane labels that ran in Step 5. Each `--expect-cmd` must match the
+wrapped command exactly. FRESH requires the recorded Node runtime
+and worktree fingerprint.
+
+On resume, reuse a lane only when its evidence is FRESH.
 
 No test lanes: rerun with `--no-lanes-approved` on Step 5's explicit untested-scope approval,
 or run Steps 5–15, including the no-tests decision, then return to Step 16 stage 1.
@@ -236,6 +262,11 @@ is a failed lane (stage 4). Continue to Step 18. No documentation writer runs af
 
 ## Step 18: Prepare publication metadata
 
+**Post-merge:** Write `<type>: <summary>` into `TITLE_FILE`; strip stale version
+prefix; do not use the rewrite helper or NEW_VERSION. Name BUMP_LEVEL and
+FRAGMENT_PATH in the body without claiming an assigned version. The lookup
+and saved-title rules still apply; the prefix instructions below are in-branch only.
+
 First look up open PRs/MRs for `<branch-name>` on the detected platform:
 
 - GitHub: `gh pr list --head <branch-name> --state open --json number,title,url`
@@ -260,6 +291,8 @@ echoed): an open PR at HEAD takes pr-body's existing-PR path (body and title onl
 
 Log metrics for `/retro` through `gstack-review-log`; it takes **no path argument**.
 
+(Per-gate telemetry is separate: `<branch>-gates.jsonl` via `gstack-gate-log`.)
+
 ```bash
 ~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"ship","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","coverage_pct":COVERAGE_PCT,"coverage_schema":2,"coverage_pct_value":COVERAGE_PCT_VALUE,"weak_gaps":WEAK_GAPS,"tests_extended":TESTS_EXTENDED,"tests_rejected":TESTS_REJECTED,"regression_proof":REGRESSION_PROOF,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"VERIFY_RESULT","version":"VERSION","branch":"'"$(git rev-parse --abbrev-ref HEAD)"'"}'
 ```
@@ -271,9 +304,16 @@ Substitute from earlier steps:
 - **REGRESSION_PROOF**: Step 7's `{"red_at_head":N,"base_green":N,"base_unavailable":N}`; `null` when missing
 - **PLAN_TOTAL** / **PLAN_DONE**: Step 8's plan items, total and DONE + CHANGED (0 with no plan file)
 - **VERIFY_RESULT**: "pass", "fail" or "skipped", set when Step 9 runs Step 8.1's verification list
-- **VERSION**: `NEW_VERSION` from Step 12; `null` (unquoted) under NO_VERSION
+- **VERSION**: post-merge, literal `post-merge:<BUMP_LEVEL>` as a pre-release metric; in-branch, `NEW_VERSION` from Step 12 or `null` (unquoted) under NO_VERSION
 
 The shell supplies the branch. Run it without confirmation.
+
+When outcome metadata is present, print its report as best-effort telemetry:
+
+```bash
+eval "$(~/.claude/skills/gstack/bin/gstack-outcome show 2>/dev/null)"
+[ -n "$OUTCOME_ID" ] && ~/.claude/skills/gstack/bin/gstack-outcome-report "$OUTCOME_ID" || true
+```
 
 ---
 

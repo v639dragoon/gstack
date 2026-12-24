@@ -12,11 +12,14 @@ a later `NEXT: scoped` or `NEXT: voices` plan. A `NEXT: done` plan after a clean
 
 Before repeating review for a citation-only correction in a human guide after one verified factual voice and zero Step 9 passes, follow `docs/review-policy.md#citation-correction`. Pass the original `--citation-ledger` as proof. Only `CITATION_REVIEW:` authorizes the final factual read instead of the ordinary repeat. Keep both ledgers; require explicit resolution on the corrected tree. Missing proof or new claims: stop. Never invent a Step 9 row.
 
+For `DISPATCH: outside-voice codex-structured`, save the token from `--start adversarial-review` as PASS_START, bind it as above, then stage voices. Run
+`gstack-review-dispatch governed-voice --manifest <file> --native-model <id>` as a background command and wait for it to finish: its two attempts can take 19 minutes. It runs Codex on the exact brief, retries one failed attempt, and collects a valid reply. If it was cut off, run the same command again: the lost attempt counts and the other one runs. Skip the provider selection below. Treat P0/P1 as blockers; queue the exact findings with their ledger ids. Save the ordinary `adversarial-review` log row using the bound PASS_START, actual Codex provider and verdict. On success, judge and verify with `--outside-voice-out .gstack/tmp/outside-voice.json`; return to Step 9.4 before editing. After two failed attempts, log unavailable and STOP.
+
 ## Step 11: Outside voice
 
 A model from another family reads the same diff as the Red Team. No other reviewer runs. Unavailable or disabled outside coverage stays explicit.
 
-**Is Codex available?**
+**Is Codex available?** Apply the following provider selection only on an ungoverned pass.
 
 ```bash
 
@@ -154,7 +157,7 @@ omit `--finish PASS_START` and set completed/converged false. Never create or bo
 ~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"adversarial-review","via":"ship","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"claude","outside_provider":"codex","outside_status":"OUTSIDE_STATUS","phase":"adversarial","tier":"always","gate":"informational","commit":"'"$(git rev-parse --short HEAD)"'","completed":COMPLETED,"converged":CONVERGED,"findings":FINDINGS}' --finish PASS_START
 ```
 - COMPLETED is true only with a completed response. CONVERGED also requires that the attempt made no edits.
-- SOURCE is the outside provider. OUTSIDE_STATUS is its actual status.
+- SOURCE is the outside provider. OUTSIDE_STATUS is its actual status. On a governed pass also save the carried `run_id`, `cycle`, resolved `model` and `effort` from the dispatch ledger.
 - STATUS is "clean" for a completed pass without findings, "issues_found" for a completed pass with findings, or "unavailable" for an incomplete one.
 - FINDINGS is a JSON array, one record per finding this attempt raised, in Step 9.4's
   shape (`fingerprint`, `severity`, `blocking`, `raised_by`, `ledger_id`) with ACTION

@@ -83,6 +83,10 @@ Apply approved changes immediately after each answer.
 
 ## Step 5: CHANGELOG Voice Polish
 
+Set `VERSION_MODE=$(~/.claude/skills/gstack/bin/gstack-version-mode)` for Steps 5-9.
+
+**Post-merge:** Find the single added fragment with `git diff --name-only --diff-filter=A <diff-base>...HEAD -- changelog.d/`. Polish its body with exact edits; preserve `bump` and facts. Never edit CHANGELOG.md or version files. If absent or ambiguous, report and skip. Below is in-branch only.
+
 This step polishes voice only. It does not rewrite, replace, or regenerate CHANGELOG
 content: the entries are the release record, and a replaced entry loses facts nobody
 notices until after the release.
@@ -119,7 +123,7 @@ After auditing each file individually, do a cross-doc consistency pass:
 
 1. Does the README's feature/capability list match what CLAUDE.md (or project instructions) describes?
 2. Does ARCHITECTURE's component list match CONTRIBUTING's project structure description?
-3. Does CHANGELOG's latest version match the VERSION file?
+3. In-branch only: does CHANGELOG's latest version match the VERSION file? In post-merge mode, confirm the fragment bump and body agree with the PR diff instead.
 4. **Discoverability:** Is every documentation file reachable from README.md or CLAUDE.md? If
    ARCHITECTURE.md exists but neither README nor CLAUDE.md links to it, flag it. Every doc
    should be discoverable from one of the two entry-point files.
@@ -160,6 +164,8 @@ If TODOS.md does not exist, skip this step.
 ---
 
 ## Step 8: VERSION Bump Question
+
+**Post-merge:** Skip this entire question. The target release job assigns VERSION after merge. Continue to Step 9 with date-only completion stamps.
 
 **Ask before changing VERSION** — the version number is the user's release decision.
 
@@ -357,23 +363,32 @@ _OUTSIDE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/gstack-outside.XXXXXXXX") || exit 1
 trap 'rm -r "$_OUTSIDE_TMP"' EXIT
 _OUTSIDE_INPUT="$_OUTSIDE_TMP/prompt"
 cat -- '<prepared-prompt-file>' >"$_OUTSIDE_INPUT" || exit 1
+export GSTACK_CODEX_VOICE='doc-release' GSTACK_CODEX_VOICE_DEFAULT=medium
+unset GSTACK_CODEX_GATE_DEFAULT
+_OUTSIDE_T0=$(date +%s)
 _CODEX_PROBE="$HOME/.claude/skills/gstack/bin/gstack-codex-probe"
 _CODEX_OUT=$("$_CODEX_PROBE" select-model exec) || exit 1
 _CODEX_SEL=$(echo "$_CODEX_OUT" | sed -n 's/^CODEX_SEL: //p')
 _CODEX_SANDBOX_MODE=$(echo "$_CODEX_OUT" | sed -n 's/^CODEX_SANDBOX: //p')
 "$_CODEX_PROBE" check-sandbox || exit 1
+CODEX_MODEL=$_CODEX_SEL
+CODEX_MODEL_SOURCE=$(echo "$_CODEX_OUT" | sed -n 's/^CODEX_SOURCE: //p')
+export GSTACK_CODEX_GATE_DEFAULT=$(echo "$_CODEX_OUT" | sed -n 's/^CODEX_ROUTE_EFFORT: //p')
+CODEX_EFFORT=medium
+export GSTACK_CODEX_EFFORT_RECEIPT="$_OUTSIDE_TMP/effort.json"
 "$_CODEX_PROBE" show-first-use-notice
 _OUTSIDE_EXIT=0
-"$_CODEX_PROBE" run-with-timeout --effort high 300 codex exec - -C "$_REPO_ROOT" -s "${_CODEX_SANDBOX_MODE:?}" -c "model=\"${_CODEX_SEL:?}\"" -c skills.include_instructions=false -c 'web_search="cached"' --json -o "$_OUTSIDE_TMP/text" <"$_OUTSIDE_INPUT" >"$_OUTSIDE_TMP/events" 2>"$_OUTSIDE_TMP/stderr" || _OUTSIDE_EXIT=$?
+"$_CODEX_PROBE" run-with-timeout --effort medium 300 codex exec - -C "$_REPO_ROOT" -s "${_CODEX_SANDBOX_MODE:?}" -c "model=\"${_CODEX_SEL:?}\"" -c skills.include_instructions=false -c 'web_search="cached"' --json -o "$_OUTSIDE_TMP/text" <"$_OUTSIDE_INPUT" >"$_OUTSIDE_TMP/events" 2>"$_OUTSIDE_TMP/stderr" || _OUTSIDE_EXIT=$?
 cat "$_OUTSIDE_TMP/text" 2>/dev/null || tail -n 20 "$_OUTSIDE_TMP/events"
 
 cat "$_OUTSIDE_TMP/stderr" >&2 || { [ "$_OUTSIDE_EXIT" -ne 0 ] || _OUTSIDE_EXIT=1; }
+_row() { "$HOME/.claude/skills/gstack/bin/gstack-voice-row" 'document-release' 'doc-release' "${1}" "$CODEX_MODEL" "$CODEX_MODEL_SOURCE" "$CODEX_EFFORT" "$_OUTSIDE_T0" "$_OUTSIDE_TMP/effort.json" --quiet; }
 _OUTSIDE_RC=0
 bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null "$HOME/.claude/skills/gstack/lib/outside-review-result.ts" --label 'Codex outside review' --exit "$_OUTSIDE_EXIT" --stderr "$_OUTSIDE_TMP/stderr" --events "$_OUTSIDE_TMP/events" review "$_OUTSIDE_TMP/text" || _OUTSIDE_RC=$?
 case "$_OUTSIDE_RC" in
-  0|3) ;;
-  4) echo 'OUTSIDE_STATUS: unverified provider=codex host=claude'; exit 4 ;;
-  *) [ "$_OUTSIDE_EXIT" -ne 0 ] && exit "$_OUTSIDE_EXIT"; exit 1 ;;
+  0|3) _row completed ;;
+  4) _row unavailable; echo 'OUTSIDE_STATUS: unverified provider=codex host=claude'; exit 4 ;;
+  *) _row unavailable; [ "$_OUTSIDE_EXIT" -ne 0 ] && exit "$_OUTSIDE_EXIT"; exit 1 ;;
 esac
 echo 'OUTSIDE_STATUS: completed provider=codex host=claude'
 ```
@@ -415,9 +430,11 @@ Options:
 On A or per-finding approvals, make the approved edits yourself (the tool never silently
 rewrites docs), respecting the skill's CHANGELOG and VERSION restrictions. Step 9 then commits and pushes those edits along with the other doc updates; do not end the workflow here. On B, note the gaps in the output so they're visible.
 
+Use this pass's outside-voice gate row for effort fields. Omit them if no decision was recorded.
+
 **Persist the result:**
 ```bash
-~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"codex-doc-review","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"claude","outside_provider":"codex","outside_status":"OUTSIDE_STATUS","phase":"documentation","commit":"'"$(git rev-parse --short HEAD)"'"}'
+~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"codex-doc-review","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"claude","outside_provider":"codex","outside_status":"OUTSIDE_STATUS","phase":"documentation","effort":"{EFFECTIVE_EFFORT}","effort_source":"{EFFECTIVE_EFFORT_SOURCE}","effort_reason":"{EFFECTIVE_EFFORT_REASON}","commit":"'"$(git rev-parse --short HEAD)"'"}'
 ```
 Substitute: STATUS = "clean" only if a reviewer completed and found no gaps; "issues_found" if gaps exist, or "unavailable" if neither reviewer completed. Retain the historical review-log skill ID; add `"host":"claude","outside_provider":"codex","outside_status":"completed|unavailable|disabled|skipped","phase":"documentation"`. Record differing attempt outcomes separately. `source:"codex"` requires completed CLI output; native uses `source:"in-host"` (historical `source:"claude"`: native Claude). Availability/native fallback is not outside completion. Preserve all reported modelUsage; unknown model identity stays unknown. Under `GSTACK_CODEX_NO_SANDBOX=1` add `"codex_sandbox":"danger-full-access"`.
 
@@ -427,7 +444,7 @@ Continue to Step 9 to commit and publish the approved documentation edits.
 
 ## Step 9: Commit & Output
 
-First finalize Step 7's completion stamps using Step 8's final VERSION (or date only).
+Finalize Step 7 stamps using Step 8's VERSION in-branch or the date only post-merge.
 All approved cross-model doc fixes above are included in this commit, push, and summary.
 
 **Empty check first:** Run `git status` (never use `-uall`). If no documentation files were
@@ -442,7 +459,7 @@ the final `README.md` bytes before staging.
 **Commit:**
 
 1. Stage only files changed by this run by name, including any approved version files (never `git add -A` or `git add .`). Leave pre-existing user changes unstaged.
-2. Create a single commit, substituting the final VERSION. If VERSION is absent, omit `for vX.Y.Z.W`:
+2. Create a single commit, substituting final VERSION in-branch. Post-merge uses `docs: update project documentation` with no version:
 
 ```bash
 git commit -m "$(cat <<'EOF'
@@ -589,6 +606,8 @@ rmdir "<run-dir>"
 
 **PR/MR title sync (idempotent, always-on):**
 
+Post-merge mode skips this entire title-sync block. Its PR title is `<type>: <summary>` with no version prefix. The block below is in-branch only.
+
 PR titles must start with `v<VERSION>` whenever the project has a version source — same rule as `/gstack-ship`. If Step 8 bumped VERSION after `/gstack-ship` had already created the PR, the title is now stale. This sub-step fixes it.
 
 Run this entire block in one shell, substituting `github` or `gitlab` for `<platform>` from Step 0 and the base branch for `<base>`. No variables cross tool calls. No version source (NO_VERSION) or no PR/MR skips title sync; an update failure warns and continues.
@@ -627,6 +646,8 @@ Documentation health:
   TODOS.md        [status] ([details])
   VERSION         [status] ([details])
 ```
+
+In post-merge mode, replace the CHANGELOG.md and VERSION rows with `FRAGMENT_PATH [status] ([details])`.
 
 Where status is one of:
 - Updated — with description of what changed

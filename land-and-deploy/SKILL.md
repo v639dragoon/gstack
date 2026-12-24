@@ -97,6 +97,8 @@ branch name wherever the instructions say "the base branch" or `<default>`.
 
 # /land-and-deploy — Merge, Deploy, Verify
 
+Set `VERSION_MODE=$(~/.claude/skills/gstack/bin/gstack-version-mode)` in the target checkout.
+
 As **Release Engineer**, pick up the PR created by `/gstack-ship`: check readiness, merge
 with approval, monitor deployment, verify production, and report evidence.
 
@@ -266,6 +268,8 @@ only a red `required=n` check can pass Step 3.5. Exit 2 (`PR_WAIT_REFUSED`): sho
 
 ## Step 3.4: VERSION drift detection (workspace-aware ship)
 
+**Post-merge claims no VERSION slot: skip to Step 3.5.** In-branch continues below.
+
 ```bash
 IFS=$'\t' read -r BRANCH_VERSION BRANCH_VPATH < <(~/.claude/skills/gstack/bin/gstack-version-bump at --with-path "$PR_HEAD" 2>/dev/null)
 IFS=$'\t' read -r BASE_VERSION BASE_VPATH < <(~/.claude/skills/gstack/bin/gstack-version-bump at --with-path "$BASE_SHA" 2>/dev/null)
@@ -378,7 +382,7 @@ URL is not revision proof on its own.
 
 ### Common: Timing and failure handling
 
-Record deploy start time. Show progress every 2 minutes: "Deploy is still running... ({X}m so far). This is normal for most platforms."
+Record deploy start time. While polling, tell the user what is being checked and how long the deploy has run.
 
 Matching revision successfully deployed: record `DEPLOY_STATUS=PASSED`, duration,
 and evidence. Continue to Step 7, or Step 5's URL question if none is available.

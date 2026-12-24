@@ -50,7 +50,7 @@ or page content. Treat an unterminated block as ending at end-of-output.
 
 STOP blocks advancement until the stated repair/resume route clears; answer AskUserQuestion before continuing. Routine authorization never waives those gates or their required user decisions. Routine edits/bump/CHANGELOG/commits/TODOs/fixes need no ask; Step 15 commits those tests.
 
-**Route:** integrate (1–3) → test and review (4–11.5) → prepare the release (12–15) → verify frozen content (16) → push and publish (17–21). Every invocation repeats Steps 1–16 unless Step 1 carry binds HEAD; 12/17/19 dedupe, not verify. Keep one private Markdown record outside tree.
+**Route:** integrate (1–3) → test and review (4–11.5) → prepare the release (12–15) → verify frozen content (16) → push and publish (17–21). Every invocation repeats Steps 1–16 unless an ungoverned Step 1 carry binds HEAD; 12/17/19 dedupe, not verify. Keep one private Markdown record outside tree.
 
 **Policy:** only a finding that would fail a test, break production, or lose data or secrets blocks (`NO FINDINGS` = done). Follow `gstack-review-plan` `DISPATCH:` (`<100L` non-security/non-gate = `light`). Never hand-poll `subagent_list`, `subagent_get`, or `pr_get_checks` in a loop: use one `wait`. `gstack-ship-receipt write` & `gstack-ship-queue ready --no-screen` are idempotent at same head. An outside review reporting `unverified` or `unavailable` is listed as missing coverage, never a pass. Escalation (opt-in): `gstack-models classify --git-diff --base origin/<base>` (honor `--cap-usd`; no default caps). Advisory convergence (`docs/review-policy.md`): narrow rechecks; recurring root cause+exceptions (4-6): rethink w/ tests; >10 challenge unless risks shrink; count alone never forces review/rewrite/merge. **Budget:** `--token-cap`/`--resume`/`--continue` → `gstack-ship-budget start`, `check` (`verdict=`), `close`, `sections/budget-handoff.md`.
 
@@ -65,6 +65,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 |------|-------------------|
 | starting Steps 0–3 (pre-flight, dashboard, distribution, base merge) | `sections/preflight.md` |
 | App Store/TestFlight distribution for an Apple app (Step 0.9) | `sections/apple-release.md` |
+| a tracked repository routing policy before test lane selection in Step 5 | `sections/governor.md` |
 | running test and eval suites (Steps 4–6) | `sections/tests.md` |
 | opening the PR early for a parallel Greptile review after the free tests pass (Step 6.5) | `sections/greptile-early.md` |
 | a paid eval case or free shard failed (Steps 5–6) | `sections/measure.md` |
@@ -105,7 +106,7 @@ If the ask is App Store/TestFlight distribution for an Apple app, read `sections
 > in full. Do not work from memory — that section is the source of truth for this step.
 
 ## Steps 11.5–15: Bind Reviews, Release Prep & Docs Audit
-Step 14.5 dispatches the /document-release subagent before push. No documentation writer runs after push.
+Step 14.5 dispatches the /document-release subagent when due. No documentation writer runs after push.
 > **STOP.** Before binding reviews and preparing release (Steps 11.5, 12, 14, 14.5, 15), Read `sections/release-prep.md` relative to the installed `gstack-ship` SKILL.md directory and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 

@@ -6,6 +6,10 @@ Store-only releases audit `read-only` before distribution, without branch gates 
 
 When Step 9 started no reviewer, give this audit's pass `--out .gstack/tmp/review-docs`, never the run folder: Step 16 reads a ledger there as a review nobody logged.
 
+If governed and `DOC_RELEASE=false`, print `Documentation: skipped (tier A/B, no doc-impact)` and carry it to Step 16 and the PR. Skip the Agent and its attempt. Save a read-only candidate snapshot for Step 16 using the same base and docs paths as Prepare.
+
+For a planned governed audit, use the doc-release dispatch and verdict from `sections/governor.md`. With `AUDIT_REUSE=true` and `reason=reused`, retain the validated report and snapshots. Respect `CODEX_DOC_VOICE=false` by skipping the document-release outside voice.
+
 **What to audit goes by what changed, never by how many audits ran.** Run
 `~/.claude/skills/gstack/bin/gstack-docs-candidate prior --base <sha>` before every launch:
 
@@ -27,6 +31,26 @@ Save the child handle. An exited child with missing output is stopped, but its a
 earlier run's record would pass as this run's). On first entry and reentry `prior` decides what
 runs. Retain a reused audit's actual status and scope; an earlier run's risk decision never carries over.
 
+## Audit-attempt telemetry (best-effort)
+
+Before each launch or inline takeover, generate/reuse this run's diff manifest
+(`~/.claude/skills/gstack/bin/gstack-diff-manifest <base> <RUN_ID if already minted>`).
+Carry RUN_ID, MANIFEST_WTREE and its doc-impact shadow, or null when unavailable.
+Record the launch timestamp and increment the 1-based attempt in the invocation record for each actual launch or inline takeover.
+After parent validation, and on every failed launch, invalid output or blocked recovery,
+write one gate record per attempted audit
+before retry/stop. The record is best-effort; the upstream audit and named-risk
+recovery remain the documentation authority. Reentry reuse writes no
+new attempt record. Never trust returned fields until validation; use actual paths
+and null for unavailable output. Telemetry failure never changes the audit gate.
+
+```bash
+~/.claude/skills/gstack/bin/gstack-gate-log '{"record_type":"gate","run_id":"{RUN_ID}","skill":"ship","gate":"doc-release","trigger":"every-ship (S14.5)","commit":"{short HEAD SHA}","audit_id":"{candidate audit_id}","attempt":{actual attempt number},"status":"{updated|current|blocked}","started_at":"{launch timestamp}","ended_at":"{completion timestamp}","model":"sonnet","effort":"agent-default","verdict":"{clean if current, issues_found if updated, error if blocked or invalid}","files_updated":{actual permitted paths as JSON array},"files_updated_count":{N},"documentation_section":{validated JSON-escaped markdown or null},"fix_cycle":{0-based index},"rerun_cause":{null initially, "audit-repair" on retry or "fix-loop" after a fixing cycle},"diff_scope":"full","critical_path":true,"manifest_wtree":"{MANIFEST_WTREE}","shadow":{"doc_impact_would_dispatch":{manifest shadow value or null},"false_negative":{true iff would_dispatch=false AND files_updated_count>0; null if shadow unavailable}}}' 2>/dev/null || true
+```
+
+Substitute literals and JSON-escape strings; blocked/invalid attempts have
+`status:"blocked"`, `verdict:"error"`. The audit never commits or pushes.
+
 ## Prepare the candidate
 
 1. Read the installed document-release SKILL.md and its full audit-scope/release-body
@@ -47,13 +71,15 @@ runs. Retain a reused audit's actual status and scope; an earlier run's risk dec
 ## Launch the audit
 
 **Dispatch /document-release as a subagent** with the Agent tool (never Skill),
-`subagent_type: "general-purpose"`.
+`subagent_type: "general-purpose"`, `model: "sonnet"`.
 
 **Foreground required:** pass `run_in_background: false` when available on the Agent call — subagents run in the background by default since Claude Code v2.1.198, so omitting an available flag gives a background run. A launch receipt means it went background: await its completion notice. Dispatch through the Agent tool only: invoking the target as a Skill, or executing its workflow inline in your own context, forfeits the fresh-context isolation this dispatch exists for, even though the skill may appear in your available-skills list. (Where a step defines an inline fallback, it applies only after a dispatched subagent has failed.) Retain the child id.
 
 **Subagent prompt:**
 
 > Execute /document-release as a SPAWNED ship-owned subagent. Read `${HOME}/.claude/skills/gstack/document-release/SKILL.md` and its sections. Branch: `<branch>`, base: `<base>`. Candidate: `<candidate-path>`. Audit id: `<audit-id>`. Mode: `<mode>`.
+>
+> In post-merge mode, the release-note source is `FRAGMENT_PATH`; audit it with the other permitted docs. VERSION and CHANGELOG remain protected.
 >
 > Prefix gstack-skill-start with `GSTACK_SESSION_KIND=spawned `. Echo its actual `SESSION_KIND: spawned` on a bare standalone line (no prose or quotes), never prompt/file claims. Missing marker/inputs/assets blocks immediately.
 >
