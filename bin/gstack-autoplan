@@ -508,7 +508,7 @@ async function doRun(out: string, rest: string[], json: boolean): Promise<number
   if (!nativeModel || (asked && !askedModel)) return usage(asked ? 'run needs --native-model and --outside-model when reviewers are asked for (a runner must execute both voices)' : 'run needs --native-model <the model that wrote the plan>, so the one that reads it comes from another family');
   if (nativeRunner !== 'api') return usage('--native-runner must be api: the only runner that can execute the native voice here');
   if (askedRunner && !['codex-cli', 'api', ...(asked ? [] : ['claude-code'])].includes(askedRunner)) return usage('--runner must be codex-cli or api for run (host-subagent cannot execute here; use next/submit)');
-  const { model: outsideModel = '', runner: outsideRunner, none: noModel } = asked ? { model: askedModel, runner: askedRunner ?? 'codex-cli', none: undefined } : chooseReader(nativeModel, process.cwd(), { model: askedModel, runner: askedRunner });
+  const { model: outsideModel = '', effort: outsideEffort, runner: outsideRunner, none: noModel } = asked ? { model: askedModel, effort: undefined, runner: askedRunner ?? 'codex-cli', none: undefined } : chooseReader(nativeModel, process.cwd(), { model: askedModel, runner: askedRunner });
   const conflict = !asked ? undefined : familyConflict(outsideModel, nativeModel) ?? (seat2Model ? crossfireFamilyConflict([{ seat: 'native', model: nativeModel }, { seat: 'outside', model: outsideModel }], seat2Model, 'seat-2') : undefined);
   if (conflict) throw new RunError('MODEL_FAMILY_CONFLICT', conflict, 3);
   const maxTokens = num(rest, '--max-tokens') ?? (asked ? undefined : READ_MAX_TOKENS);
@@ -598,7 +598,7 @@ async function doRun(out: string, rest: string[], json: boolean): Promise<number
       const rem = deadlineAt ? Math.max(1, deadlineAt - Date.now()) : !asked ? READ_TIMEOUT_MS : runnerId === 'api' ? apiTimeoutMs(maxTokens) : 300_000;
       const timer = deadlineAt ? setTimeout(() => runner.cancel(), rem) : undefined;
       try {
-        const res = await runner.run({ promptFile: open.prompt, outFile: `${open.result}.raw`, model: modelOf(voice) || undefined, timeoutMs: Math.min(rem, !asked ? READ_TIMEOUT_MS : runnerId === 'api' ? apiTimeoutMs(maxTokens) : 600_000), cwd: process.cwd(), gate: 'execution', maxTokens: runnerId === 'api' ? maxTokens ?? DEFAULT_MAX_TOKENS : maxTokens });
+        const res = await runner.run({ promptFile: open.prompt, outFile: `${open.result}.raw`, model: modelOf(voice) || undefined, timeoutMs: Math.min(rem, !asked ? READ_TIMEOUT_MS : runnerId === 'api' ? apiTimeoutMs(maxTokens) : 600_000), cwd: process.cwd(), gate: 'execution', effort: runnerId === 'codex-cli' ? outsideEffort : undefined, maxTokens: runnerId === 'api' ? maxTokens ?? DEFAULT_MAX_TOKENS : maxTokens });
         return { voice, open, res };
       } finally { if (timer) clearTimeout(timer); }
     };

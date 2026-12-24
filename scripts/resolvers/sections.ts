@@ -29,7 +29,7 @@ export const QA_ASSET_BLOCKER = 'If missing or unreadable, report a QA setup blo
  * render would exceed SKILL_BYTE_CEILING inlined (C4, #2777), design-review,
  * whose on-demand craft audit stays out of every skeleton (GSTA-92), and
  * learn, whose on-demand taste section stays out of external skeletons. */
-const CARVED_ON_EVERY_HOST = ['qa', 'qa-only', 'ship', 'plan-ceo-review', 'plan-eng-review', 'office-hours', 'design-review', 'review', 'learn'];
+const CARVED_ON_EVERY_HOST = ['qa', 'qa-only', 'ship', 'plan-ceo-review', 'plan-eng-review', 'plan-design-review', 'plan-devex-review', 'office-hours', 'design-review', 'review', 'learn'];
 
 /** Hosts read at most this many UTF-8 bytes of one SKILL.md (~40K tokens). */
 export const SKILL_BYTE_CEILING = 160_000;
@@ -65,6 +65,8 @@ interface SectionEntry {
   scope?: 'always' | 'ui' | 'dx' | 'db' | 'perf' | 'security' | 'incident';
   /** Plan B4: a runner-profile section (the checklist) stays out of the Section index. */
   runner_only?: boolean;
+  /** The parent section already links this asset at its conditional read. */
+  linked_from_section?: boolean;
 }
 interface SectionManifest {
   skill: string;
@@ -168,7 +170,7 @@ export const SECTION_INDEX: ResolverFn = (ctx: TemplateContext, args?: string[])
     '|------|-------------------|',
   ];
   for (const s of manifest.sections) {
-    if (s.runner_only || ctx.modules?.excluded.has(`section:${skill}/${s.id}`)) continue;
+    if (s.runner_only || s.linked_from_section || ctx.modules?.excluded.has(`section:${skill}/${s.id}`)) continue;
     const reference = skill === 'qa' || skill === 'qa-only' ? sectionPath(ctx, skill, s.id) : `\`sections/${s.file}\``;
     lines.push(`| ${s.trigger} | ${reference} |`);
   }

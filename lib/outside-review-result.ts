@@ -251,6 +251,13 @@ function parseVerdictToken(line: string): VerdictToken | undefined {
   return undefined;
 }
 
+/** The governed reader must declare an exact final verdict, even if it raised a blocker. */
+export function governedVerdict(text: string): 'CLEAN' | 'FINDINGS' | undefined {
+  const last = text.trimEnd().split(/\r?\n/).at(-1) ?? '';
+  const token = verdictLine(text).token;
+  return VERDICT_LINE.test(last) && (token === 'CLEAN' || token === 'FINDINGS') ? token : undefined;
+}
+
 /** The verdict token and the reply without its line; the whole reply when it has none. */
 function verdictLine(text: string): { token?: VerdictToken; body: string } {
   const lines = text.trimEnd().split(/\r?\n/);

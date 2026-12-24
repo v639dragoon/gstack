@@ -21,13 +21,29 @@ Tests, CI and every check done in code still run.
 **A change that a revert won't undo gets two more readers in both:** the **Red Team** (`/review`
 calls it the cross-cutting review) and the **outside voice** (a model from another family). Both
 commands use the same list of lasting harm (`LASTING_HARM` in the same file). You can also ask
-`/review` for either or both on any change. In `/gstack-ship`, after a fix, the Red
+`/review` for either or both on any change. In an ungoverned `/gstack-ship`, after a fix, the Red
 Team alone reads the fix range and answers every open finding, whoever raised it; the outside
 voice runs again only if it never ran or published numbers changed.
 
 An open serious finding and a hold still block, whoever raised it, and so does a missing Red
 Team or outside voice result on a change that needs them. Where a later section names any other
 reader, it describes how older records are read, not a reader to start.
+
+## Governed shipping
+
+A tracked `.gstack-policy.json` with a `routing` object requires a code review pass on every ship,
+including docs-only changes. Codex is the outside voice. The red team joins for tier D
+and lasting harm; neither a gate-class diff nor a fix alone adds it. After a fix the same readers read the fix range, and a
+protected-surface fix requires the whole change to be read again.
+`routing.repair_cycles` controls how many repair cycles the invocation may start. A P2 is fixed while cycles are left
+(`P2_FIX=true`, `gstack-review-scope classify --fix-p2`) and is a note once they are spent; the PR body lists every leftover.
+
+All twelve `routing.passes` keys still parse and print. On this route,
+`upstream_specialists`, `upstream_structured`, `codex_challenge`, `native_adversarial`, and
+`red_team_loc_trigger` are inert. The other switches still govern Greptile, coverage rating, the
+documentation voice, informational fixes, audit reuse, documentation by impact and non-code carry.
+Older budget ledgers keep their original reader names and outcomes. Standalone /review uses the
+upstream review flow.
 
 ## The blocking floor
 

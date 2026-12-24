@@ -1,3 +1,4 @@
+import { isSolProfileModel } from '../../models';
 import type { TemplateContext } from '../types';
 import { getHostConfig } from '../../../hosts/index';
 import { generateModelOverlay } from '../model-overlay';
@@ -73,7 +74,8 @@ export function generateHotPathPreambleStub(ctx: TemplateContext): string {
   // normalizes to 'gpt' (hostDefault) yet must still emit its requested overlay.
   if (shouldAppendHotPathOverlay(ctx)) {
     const overlay = generateModelOverlay(ctx);
-    if (overlay) return `${stub}\n\n${overlay}`;
+    const family = ctx.explicitModel && isSolProfileModel(ctx.model) ? generateModelOverlay({ ...ctx, model: 'gpt' }) : '';
+    return [stub, family, overlay].filter(Boolean).join('\n\n');
   }
   return stub;
 }
