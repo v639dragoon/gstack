@@ -22,7 +22,9 @@ import { BriefError, briefFile, checkoutRoot, checkoutTree, promptHash, renderBr
 import { REVIEW_DIFF_MAX_BYTES, disclosureDigest } from './review-exclude';
 import { appendEvent, canonicalPath, readerKey } from './review-ledger';
 import { policySelection, selectFor } from './review-selection';
-import { diffCommand, type BriefProfile, type Dispatch } from './review-depth';
+import { diffCommand, type BriefProfile } from './review-depth';
+import type { Dispatch } from './review-plan-governor';
+import { assertGovernedBriefFits, renderGovernedBrief, type GovernorContext, type GovernorMetadata } from './review-governor-packet';
 import type { FetchHit } from './review-fetch';
 import { citationInstructions, recheckCitation, type CitationProof } from './review-citation';
 import type { EffectiveReaders } from './ship-policy-readers';
@@ -38,6 +40,9 @@ export interface PassReader {
   reader: string; stage: Stage; title: string; state: ReaderState;
   role?: BriefRole; name?: string; effort?: string; exclude?: string; checklists?: string[];
   brief_profile?: BriefProfile;
+  governor?: GovernorMetadata;
+  governor_gate?: string;
+  governor_floor?: boolean;
   /** The targeted reader: the plan's TARGETED classes and the merge base it reads on every pass. */
   classes?: string[]; diff_base?: string;
   /** An audit reader: its prompt is a file the parent wrote from its section; its output is returned, never collected. */
@@ -69,6 +74,7 @@ export interface PassReader {
 }
 export interface Manifest {
   citation?: CitationProof;
+  governor?: GovernorContext;
   version: 1; pass: string; out: string; ledger: string; merged: string; base: string; diff_base: string;
   stack: string; test_fw: string; learnings: string | null; checklist_root: string;
   next: string; plan_lines: string[]; readers: PassReader[]; before?: { tokens: number; credits: number };
@@ -171,6 +177,7 @@ export function assertPassLedgerDir(out: string, ledger: string): void {
 /** The manifest for one pass from the plan's dispatches. A fix-check reader needs decision 3.5's files. `voices` keeps only Step 11's readers. */
 export function buildManifest(o: {
   pass: string; out: string; ledger: string; base: string; diffBase: string; root: string; checklistRoot: string;
+  governor?: GovernorContext;
   dispatches: Array<Dispatch & { excerpt?: string[] }>; next: string; planLines: string[]; learnings?: string | null; extras?: Extra[];
   targetedClasses?: readonly string[]; mergeBase?: string; baseSha?: string; rangeBase?: string; voiceBase?: string; outsideVoiceBase?: string; fixCheck?: FixCheckFiles; earlierOpen?: EarlierFinding[]; reviewExclude?: Record<string, unknown>; disclosure?: string; readers?: EffectiveReaders; voices?: boolean; outsideDocsOnly?: boolean; narrowRecheck?: boolean;
 }): Manifest {
@@ -185,13 +192,13 @@ export function buildManifest(o: {
     if (o.voices && stage !== 'voices') continue;
     if (d.role === 'fix-check' && !o.fixCheck) throw new BriefError('the plan dispatches a fix-check: pass needs --fix-list, --hunks and --tests (decision 3.5\'s files; --callers optional)');
     const role: BriefRole = d.role === 'specialist' && d.checklists ? 'specialist-batched' : d.role as BriefRole;
-    const name = role === 'specialist' ? d.name : undefined;
+    const name = role === 'specialist' || d.governor_gate === 'codex-structured' ? d.name : undefined;
     const reader = readerKey(role, name);
     const exclude = d.exclude.length ? diffCommand(d).slice('git diff <diff-base> '.length) : undefined;
     const policy = d.exclude.filter(s => s.startsWith(':(top,exclude,glob)'));
     const excerpt = (d.excerpt ?? []).filter(s => d.keep?.includes(s));
     const keep = (d.keep ?? []).filter(s => !excerpt.includes(s));
-    readers.push({ reader, stage, title: `ship ${o.pass} ${reader}`, state: 'planned', role, name, effort: d.effort, exclude, checklists: d.checklists,
+    readers.push({ reader, stage, ...(d.governor ? { governor: d.governor, governor_gate: d.governor_gate, governor_floor: d.governor_floor } : {}), title: `ship ${o.pass} ${reader}`, state: 'planned', role, name, effort: d.effort, exclude, checklists: d.checklists,
       ...(d.brief_profile ? { brief_profile: d.brief_profile } : {}),
       ...(policy.length ? { policy_exclude: policy.map(shellQuote).join(' ') } : {}), ...(keep.length ? { keep } : {}), ...(excerpt.length ? { excerpt } : {}),
       ...(role === 'adversarial-native' && o.voiceBase ? { diff_base: o.voiceBase } : {}),
@@ -199,7 +206,7 @@ export function buildManifest(o: {
       ...(role === 'targeted' ? { classes: [...(o.targetedClasses ?? [])], diff_base: o.mergeBase ?? o.diffBase } : {}),
       ...(role === 'adversarial-native' && d.classes?.length ? { classes: [...d.classes], diff_base: o.mergeBase ?? o.diffBase } : {}),
       ...(d.model === 'cross-family' ? { cross_family: true } : d.model && d.model !== 'lane' ? { model: { model_id: d.model } } : {}),
-      ...(role === 'outside-voice' && o.outsideDocsOnly ? { docs_only: true as const } : {}),
+      ...(role === 'outside-voice' && !d.governor && o.outsideDocsOnly ? { docs_only: true as const } : {}),
       ...(role === 'red-team' && o.rangeBase ? { diff_base: o.rangeBase } : {}) });
   }
   for (const e of o.extras ?? []) {
@@ -211,7 +218,7 @@ export function buildManifest(o: {
   return {
     version: 1, pass: o.pass, out, ledger: path.resolve(o.ledger), merged: path.join(out, 'merged.jsonl'), base: o.base, diff_base: o.diffBase,
     stack: detectStack(o.root), test_fw: detectTestFw(o.root), learnings: o.learnings ?? null, checklist_root: o.checklistRoot,
-    next: o.next, plan_lines: o.planLines, readers, ...(o.voices ? { voices_only: true as const } : {}), ...(o.narrowRecheck ? { narrow_recheck: true as const } : {}), ...(o.rangeBase ? { range_base: o.rangeBase } : {}), ...(o.mergeBase ? { merge_base: o.mergeBase } : {}), ...(o.baseSha ? { base_sha: o.baseSha } : {}), ...(o.reviewExclude ? { review_exclude: o.reviewExclude } : {}), ...(o.disclosure ? { disclosure: o.disclosure } : {}), ...(o.readers ? { fetch_policy: o.readers } : {}),
+    next: o.next, ...(o.governor ? { governor: o.governor } : {}), plan_lines: o.planLines, readers, ...(o.voices ? { voices_only: true as const } : {}), ...(o.narrowRecheck ? { narrow_recheck: true as const } : {}), ...(o.rangeBase ? { range_base: o.rangeBase } : {}), ...(o.mergeBase ? { merge_base: o.mergeBase } : {}), ...(o.baseSha ? { base_sha: o.baseSha } : {}), ...(o.reviewExclude ? { review_exclude: o.reviewExclude } : {}), ...(o.disclosure ? { disclosure: o.disclosure } : {}), ...(o.readers ? { fetch_policy: o.readers } : {}),
     ...(o.earlierOpen?.length ? { earlier_open: o.earlierOpen } : {}),
     ...(o.fixCheck ? { fix_check: Object.fromEntries(Object.entries(o.fixCheck).filter(([, v]) => v).map(([k, v]) => [k, path.resolve(v as string)])) as unknown as FixCheckFiles } : {}),
   };
@@ -314,6 +321,7 @@ function renderOneReader(m: Manifest, r: PassReader, stage: Stage, t: SectionTex
     let slice: Record<string, unknown> = {};
     if (role === 'outside-voice') {
       const s = sliceDiff(m.citation ? recheckCitation(workdir, m.citation).payload : diffFor(r.diff_base ?? m.diff_base, r), REVIEW_DIFF_MAX_BYTES);
+      if (r.governor_gate === 'codex-structured' && s.sliced) throw new BriefError('governed Codex review exceeds the diff ceiling; reduce the reviewed diff before dispatch');
       const diffFile = path.join(briefs, 'outside-voice.diff');
       fs.writeFileSync(diffFile, s.text, { mode: 0o600 });
       Object.assign(slots, { diff_file: diffFile, diff_bytes: String(s.bytes), diff_sha256: createHash('sha256').update(s.text).digest('hex'), ...(s.sliced ? { diff_slice: sliceNote(s, REVIEW_DIFF_MAX_BYTES) } : {}) });
@@ -327,12 +335,16 @@ function renderOneReader(m: Manifest, r: PassReader, stage: Stage, t: SectionTex
     const citation = m.citation && role === 'outside-voice' ? m.citation : undefined;
     if (citation && (!r.docs_only || r.slice || r.retry_of)) throw new BriefError('citation correction requires one complete factual read');
     if (citation) slice.citation = citation;
-    const text = withWorkspace(renderBrief(role, slots, t) + (citation ? `\n\n${citationInstructions(citation)}` : ''), workdir, m.fetch_policy, { verdict: true });
+    const governedCodex = r.governor_gate === 'codex-structured';
+    if (governedCodex && !m.governor) throw new BriefError('governed Codex brief needs its bound policy context');
+    const body = governedCodex ? renderGovernedBrief(slots, m.governor!) : renderBrief(role, slots, t);
+    const text = withWorkspace(body + (citation ? `\n\n${citationInstructions(citation)}` : ''), workdir, m.fetch_policy, { verdict: true });
+    if (governedCodex) assertGovernedBriefFits(text);
     const file = path.join(briefs, briefFile(role, r.name, r.slice));
     fs.writeFileSync(file, text, { mode: 0o600 });
     const sha = promptHash(text);
     const bytes = Buffer.byteLength(text);
-    appendEvent(m.ledger, { event: 'rendered', reader: readerKey(role, r.name, r.slice), role, name: r.name ?? null, file, sha256: sha, bytes, pass: m.pass, stage, workdir, tree, verdict: 1, ...(r.docs_only ? { brief_scope: 'docs' } : {}), ...(r.retry_of ? { retry_of: r.retry_of } : {}), ...(r.brief_profile ? { brief_profile: r.brief_profile } : {}), ...(findingsSha ? { findings_sha256: findingsSha } : {}), ...slice, ...(disclosureDigest(m.disclosure) ? { exclude: disclosureDigest(m.disclosure) } : {}), ...(m.fetch_policy ? { readers: m.fetch_policy.digest } : {}), ...(r.slice ? { slice: r.slice } : {}) });
+    appendEvent(m.ledger, { event: 'rendered', reader: readerKey(role, r.name, r.slice), role, name: r.name ?? null, file, sha256: sha, bytes, pass: m.pass, stage, workdir, tree, verdict: 1, ...(r.governor ? { governor: r.governor, governor_gate: r.governor_gate, governor_floor: r.governor_floor } : {}), ...(r.docs_only ? { brief_scope: 'docs' } : {}), ...(r.retry_of ? { retry_of: r.retry_of } : {}), ...(r.brief_profile ? { brief_profile: r.brief_profile } : {}), ...(findingsSha ? { findings_sha256: findingsSha } : {}), ...slice, ...(disclosureDigest(m.disclosure) ? { exclude: disclosureDigest(m.disclosure) } : {}), ...(m.fetch_policy ? { readers: m.fetch_policy.digest } : {}), ...(r.slice ? { slice: r.slice } : {}) });
     Object.assign(r, { file, sha256: sha, bytes, chunks: chunkCount(text), state: 'rendered', tree, ...(findingsSha ? { findings_sha256: findingsSha } : {}) });
 }
 

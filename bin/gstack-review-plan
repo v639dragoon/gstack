@@ -41,6 +41,9 @@ import { loadReaders, readersLine } from '../lib/review-fetch';
 import { policySelection, selectFor } from '../lib/review-selection';
 import { effectiveReaders, READERS_POLICY_DEFAULT, readersPolicy } from '../lib/ship-policy-readers';
 import { parseRegistry } from '../lib/regen';
+import { governorPlan, type GovernorReviewPlan } from '../lib/review-plan-governor';
+import { loadGovernorPlan } from '../lib/review-governor-packet';
+import { readGovernedPolicy, riskyReviewPaths } from '../lib/review-policy';
 import { classifyDiff, classifyPath, depthOfCommitInput, diffCommand, isNarrowExcludedPath, keepCommand, planReview, reviewDepthLine, reviewPlanLine, scanNumbers, unconsumedData, ROLE_EFFORT, SCOPED_RANGE_LINES, type Depth, type History } from '../lib/review-depth';
 import { classList, targetedBriefSha, targetedClasses, targetedPatchId } from '../lib/review-targeted';
 import { ruledCarries, targetedDelta } from '../lib/review-targeted-delta';
@@ -75,6 +78,9 @@ const HELP = `gstack-review-plan — the review depth of the next /ship step (do
   --blocking-open           a blocking finding is still open in fix scope
   --touched-gate            a fix touched a gate-class path
   --critical-found          a reviewer reported a CRITICAL finding (raises light to standard)
+  --policy-status          print whether this checkout uses governed reviews
+  --run-id <id> --cycle <n>  apply the recorded governor plan for this ship pass
+  --lasting-harm           Step 9's worst-harm line names a harm a revert cannot undo
   --adversarial-ran         Step 11's outside voice already ran (a repeat skips it)
   --gate-tagged <n>         gate hunks the gate scan tagged (default: run gstack-gate-diff; failure means unavailable)
   --gated a,b               accepted for older callers; no specialist runs any more
@@ -135,6 +141,11 @@ function loggedPasses(root: string): { passes: number; run: string } | null {
 
 function main(): number {
   if (has('--help') || has('-h')) { process.stdout.write(HELP + '\n'); return EXIT.ok; }
+  if (has('--policy-status')) {
+    const repo = git(['rev-parse', '--show-toplevel'])?.trim();
+    process.stdout.write(`GOVERNED_REVIEW=${!!repo && !!readGovernedPolicy(repo)}\n`);
+    return EXIT.ok;
+  }
   const base = flag('--base');
   if (!base) { process.stderr.write(`gstack-review-plan: --base <ref> is required\n${HELP}\n`); return EXIT.usage; }
   const last = (flag('--last') ?? 'none') as History['last'];
@@ -158,6 +169,21 @@ function main(): number {
   const root = git(['rev-parse', '--show-toplevel'])?.trim();
   if (!root) { process.stderr.write('gstack-review-plan: run it inside a git checkout\n'); return EXIT.fail; }
   process.chdir(root);
+  const binDir = path.dirname(Bun.fileURLToPath(import.meta.url));
+  const governorPolicy = readGovernedPolicy(root);
+  const governorId = flag('--run-id');
+  const governorCycle = flag('--cycle');
+  let governor: Parameters<typeof governorPlan>[1] | undefined;
+  if (governorPolicy && has('--run-id')) {
+    try {
+      if (!governorId || (has('--cycle') && !/^\d+$/.test(governorCycle ?? ''))) throw new Error('expected --run-id <id> and a nonnegative --cycle');
+      const loaded = loadGovernorPlan(root, binDir, governorId, governorCycle === undefined ? undefined : Number(governorCycle));
+      governor = { run_id: governorId, cycle: loaded.cycle, plan: loaded.plan, bug_class: loaded.bugClasses };
+    } catch (e) {
+      process.stderr.write(`gstack-review-plan: governor plan unavailable: ${(e as Error).message}\n`);
+      return EXIT.fail;
+    }
+  }
   const retired = ['--grant', '--fix-checks', '--round-grant', '--stop', '--fix-check-prompt'].filter(has);
   if (retired.length) { process.stderr.write(`gstack-review-plan: ${retired.join(', ')}: fix-checks, round grants and owner grants were removed in GST-3562 part 4\n`); return EXIT.usage; }
   const priorRounds = Number(flag('--prior-rounds') ?? '0');
@@ -185,7 +211,6 @@ function main(): number {
   const head = git(['rev-parse', 'HEAD'])?.trim() ?? 'unknown';
   const self = collected.mergeBase === head ? baseContainsHead(root, ref) : null;
   if (self) { process.stderr.write(`${resultLine('gstack-review-plan', 'BASE_CONTAINS_HEAD', self)}; no plan is safer than a plan for a diff compared with itself\n`); return EXIT.fail; }
-  const binDir = path.dirname(Bun.fileURLToPath(import.meta.url));
   const scopeOf = (args: string[]): Record<string, string> => {
     let stdout = '';
     let status: number | null = 0;
@@ -365,6 +390,7 @@ function main(): number {
     && wholeDepth.risk.length === 0
     && wholeDepth.depth !== 'full'
     && targeted.classes.length === 0;
+  let protectedPaths: string[] = [];
   let fixRange: { base: string; runtime_lines: number | null; error?: string; touched_gate?: true; ruled?: string[] } | undefined;
   let routed: ReturnType<typeof ruledEdits> | null = null;
   let ruledAll = false;
@@ -393,7 +419,8 @@ function main(): number {
       routed = edits.length && toRule.length && !range.errors.length ? ruledEdits(root, toRule, head, edits) : null;
       const tagsBeyond = (ruled: ReadonlyMap<string, unknown>) => { const g = runGateDiff(['--commit', own!, '--format', 'jsonl']);
         return g.status !== 0 || (g.stdout ?? '').split('\n').slice(1).some(l => { try { const h = JSON.parse(l) as { path?: string; tags?: unknown[] }; return !!h.tags?.length && !ruled.has(h.path ?? '') && !stamps.has(h.path ?? ''); } catch { return false; } }); };
-      ruledAll = !!routed && routed.ruled.size === toRule.length && !tagsBeyond(routed.ruled);
+      if (governorPolicy) protectedPaths = riskyReviewPaths(commit.paths, governorPolicy);
+      ruledAll = protectedPaths.length === 0 && !!routed && routed.ruled.size === toRule.length && !tagsBeyond(routed.ruled);
       fixRange = range.errors.length ? unread([...range.errors.slice(0, 5).map(e => `${e.code} ${e.input}`), ...(range.errors.length > 5 ? [`+${range.errors.length - 5} more`] : [])].join('; '))
         : !commit.paths.length ? unread('the fix range is empty: commit the fix after the range base (a base merge alone is not the PR\'s own change)')
         : ruledAll ? { base: rangeBase, runtime_lines: 0, ruled: [...routed!.ruled.keys()].sort() }
@@ -531,6 +558,7 @@ function main(): number {
   const patch = collected.mergeBase ? targetedPatchId(process.cwd(), collected.mergeBase) : 'none';
   const brief = targetedBriefSha();
   const ran = !['uncommitted', 'none'].includes(patch) && flag('--targeted-ran') === patch;
+  const protectedFix = protectedPaths.length > 0 && (pass > 0 || has('--fixed-blocking') || has('--fixed-below'));
   const fixedPost = !ruledAll && postReview && pass > 0;
   const off = outsideOff();
   if (off?.unreadable) {
@@ -541,11 +569,11 @@ function main(): number {
   const outsideRan = narrowRepair ? narrowOutsideVoiceCovered : has('--adversarial-ran') && outsideVoiceLogged(branchSummary, process.env) !== false;
   const reviewedNumbers = narrowRepair ? (narrowOutsideVoiceCovered ? recoveredReviewedNumbers : undefined) : outsideRan || pass === 0 ? (flag('--reviewed-numbers') ?? recoveredReviewedNumbers) : undefined;
   const planBaseInput = {
-    ...collected, ...exclusionInput, ...riskPaths, declared: declared as RiskClass[], shape: { panel: review.panel, readerModel: review.reader_model, platform: review.platform, head, platformReview: platform?.ok ? platform.review : null }, scope, gateTagged, targeted: { classes: targeted.classes, ran }, numbers: scanNumbers(kept(added)), force, gated: list('--gated'), floor, tiers: auditEffort !== 'host',
+    ...collected, ...exclusionInput, ...riskPaths, declared: declared as RiskClass[], shape: { panel: review.panel, readerModel: review.reader_model, platform: review.platform, head, platformReview: platform?.ok ? platform.review : null }, scope, gateTagged, targeted: { classes: targeted.classes, ran }, numbers: scanNumbers(kept(added)), force, gated: list('--gated'), floor: protectedFix ? 'full' as const : floor, tiers: auditEffort !== 'host',
     criticalFound: has('--critical-found'), adversarialRan: outsideRan, reviewedNumbers, ...(off ? { outsideOff: off.reason } : {}),
   };
-  const planHistoryInput: History = { priorRounds: effectivePriorRounds, priorFull: effectivePriorFull, fullPasses: pass, last, fixedBlocking: !ruledAll && has('--fixed-blocking'), fixedBelow: !ruledAll && (has('--fixed-below') || fixedPost), blockingOpen: has('--blocking-open'), touchedGate: !ruledAll && (has('--touched-gate') || !!fixRange?.touched_gate || fixedPost), pass1Depth: effectivePass1Depth, rangeRuntimeLines: fixRange?.runtime_lines, postReview, ...(narrowRepair ? { narrowRepair: true } : {}) };
-  let plan = planReview({
+  const planHistoryInput: History = { priorRounds: effectivePriorRounds, priorFull: effectivePriorFull, fullPasses: pass, last, fixedBlocking: !ruledAll && has('--fixed-blocking'), fixedBelow: !ruledAll && (has('--fixed-below') || fixedPost), blockingOpen: has('--blocking-open'), touchedGate: protectedFix || !ruledAll && (has('--touched-gate') || !!fixRange?.touched_gate || fixedPost), pass1Depth: effectivePass1Depth, rangeRuntimeLines: fixRange?.runtime_lines, postReview, ...(narrowRepair ? { narrowRepair: true } : {}) };
+  let plan: GovernorReviewPlan = planReview({
     ...planBaseInput,
     history: planHistoryInput,
   });
@@ -885,6 +913,17 @@ function main(): number {
   ) {
     plan = planReview({ ...planBaseInput, history: { ...planHistoryInput, fixedBlocking: true } });
   }
+  if (governor && plan.next.step !== 'stop') {
+    const first = pass === 0 && last === 'none';
+    const fixed = planHistoryInput.fixedBlocking || planHistoryInput.fixedBelow || planHistoryInput.touchedGate;
+    if (protectedFix || ((!['full', 'scoped'].includes(plan.next.step)) && (first || fixed))) {
+      plan.next = { step: 'full', reason: protectedFix ? 'protected surface changed: whole diff re-review' : first ? 'governed first pass' : 'governed repeat after a fix' };
+    }
+    if (['full', 'scoped'].includes(plan.next.step) && governor.plan.repairCyclesMax !== null && Math.max(governor.cycle, pass) + (governor.plan.carriedCycles ?? 0) > governor.plan.repairCyclesMax) {
+      plan.next = { step: 'stop', reason: 'governor repair cycles exhausted' };
+      plan.dispatches = [];
+    }
+  }
   const hasBranchState = !!branchSummary && (branchSummary.rounds > 0 || branchSummary.unresolved_blockers.length > 0 || branchSummary.unlocated_blocking || branchSummary.unconsumed_starts.length > 0 || branchSummary.rejected_ship_holds.length > 0 || branchSummary.stops.some(s => isAuthoritativeForChannel(s, process.env)) || hasPrHistory || branchSummary.external_prior_stop_locked === true || branchSummary.task_continuity?.active_holds.blocking_dispatch === true || persistedStateCheck?.unreadable === true || persistedStateCheck?.state !== null || predRollbackActive);
   if (hasBranchState) {
     branchGate = evaluateDispatchGate(root, process.env, { kind: 'plan', nextStep: plan.next.step, postReview, pass, last, priorRounds, priorFull, blockingOpen: has('--blocking-open'), base, excluded: active?.excluded, summary: branchSummary, claimedTaskId });
@@ -907,6 +946,11 @@ function main(): number {
             : 'TASK_CONTINUITY_HOLD: carried permanent stop lock prohibits further review rounds (stop_retroactive_unlock_forbidden)');
     plan.next = { step: 'stop', reason: holdReason };
     plan.dispatches = [];
+  }
+  if (governor) {
+    plan = governorPlan(plan, governor, { lastingHarm: has('--lasting-harm'), protectedFix });
+  } else if (protectedFix) {
+    plan.risky_full_review = true;
   }
   const targetedDeltaOut = delta?.state === 'dispatch' ? { range_base: delta.range_base, paths: delta.paths, classes: targeted.classes } : null;
   const selection = policySelection(active && { state: 'active', specs: active.specs, keep: active.keep, excerpt: active.excerpt }, readers);
@@ -993,6 +1037,8 @@ function main(): number {
   out.push(`REVIEW_MODE: ${plan.mode} panel=${review.panel} reader_model=${review.reader_model} platform=${review.platform}`);
   if (declared.length) out.push(`RISK_DECLARED: classes=${plan.declared.join(',')} detected=${plan.detected.join(',') || 'none'}`);
   if (platform) out.push(platform.ok ? `PLATFORM_REVIEW: ${platform.review.id} reviewer=${platform.review.reviewer} head=${platform.review.head}` : `PLATFORM_REVIEW: none (${platform.reason})`);
+  if (governor) out.push(`GOVERNED_REVIEW=true RUN_ID=${governor.run_id} CYCLE=${governor.cycle} TIER=${governor.plan.tier}`);
+  if (protectedFix) out.push('RISKY_FULL_REVIEW: true');
   if (fixRange) out.push(`FIX_RANGE: ${fixRange.runtime_lines === null ? `unread (${fixRange.error})` : `runtime_lines=${fixRange.runtime_lines}`} base=${fixRange.base}${fixRange.ruled ? ` ruled=${fixRange.ruled.length}` : ''}`);
   for (const [p, n] of routed?.ruled ?? []) out.push(ruledEditLine(p, n));
   for (const x of routed?.refused ?? []) out.push(`RULED_EDIT_REFUSED: ${x}`);
@@ -1009,7 +1055,7 @@ function main(): number {
   for (const e of plan.errors) out.push(`DEPTH_ERROR: ${e.code} input=${e.input} detail=${e.detail}; fix: ${e.repair}${e.result ? ` (${e.result})` : ''}`);
   for (const d of plan.dispatches) {
     const key = d.name.split(' ')[0];
-    out.push(`DISPATCH: ${d.role} ${d.name} effort=${d.effort}${d.model ? ` model=${d.model}` : ''}${d.checklists ? ` checklists=${d.checklists.join(',')}` : ''}${d.classes ? ` classes=${d.classes.join(',')}` : ''}${d.brief_profile ? ` brief=${d.brief_profile}` : ''}${d.reason ? ` reason=${d.reason}` : ''}`, `DIFF_CMD: ${key} ${diffCommand(d)}`);
+    out.push(`DISPATCH: ${d.role} ${d.name} effort=${d.effort}${d.model ? ` model=${d.model}` : ''}${d.checklists ? ` checklists=${d.checklists.join(',')}` : ''}${d.classes ? ` classes=${d.classes.join(',')}` : ''}${d.brief_profile ? ` brief=${d.brief_profile}` : ''}${d.reason ? ` reason=${d.reason}` : ''}${d.governor ? ` tier=${d.governor.tier} routed_effort=${d.governor.routed_effort}` : ''}`, `DIFF_CMD: ${key} ${diffCommand(d)}`);
     if (!d.exclude.length) out.push(`DIFF_EXCLUDE: ${key} none`);
     const keepCmd = keepCommand({ ...d, keep: d.keep?.filter(k => !d.excerpt?.includes(k)) });
     if (keepCmd) out.push(`DIFF_KEEP: ${key} ${keepCmd}`);

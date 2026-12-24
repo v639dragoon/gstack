@@ -142,7 +142,7 @@ export function isBlocking(finding: ScopeFinding, kind = kindOf(finding)): boole
   return kind === 'defect' && String(finding.severity ?? '').toUpperCase() === 'CRITICAL' && !statesNoBlock(finding);
 }
 
-export interface ScopeInput { policy: ReviewScopePolicy; pass: number; diffHunks: HunkMap; rangeHunks: HunkMap | null; context?: number }
+export interface ScopeInput { policy: ReviewScopePolicy; pass: number; diffHunks: HunkMap; rangeHunks: HunkMap | null; context?: number; /** A governed ship with repair rounds left (P2_FIX=true) fixes every P2, whoever raised it. */ fixP2?: boolean }
 
 /**
  * Scope decision per finding. `all`: fix everything. Under `frozen` / `diff-plus-blocking`:
@@ -160,7 +160,7 @@ export function scopeFindings(findings: readonly ScopeFinding[], input: ScopeInp
     const placed = typeof finding.path === 'string' || fingerprintPath(finding.fingerprint) !== undefined;
     const noteOnly = kind === 'advisory' || (kind === 'test-gap' && finding.state_matrix === UNTESTED_CELL) || (!blocking && isOptionalNitCategory(finding.category));
     let scope: ScopeAction;
-    if (input.policy === 'all') scope = 'fix';
+    if (input.policy === 'all' || (input.fixP2 && kind !== 'advisory' && String(finding.severity).toUpperCase() === 'P2')) scope = 'fix';
     else if (noteOnly) scope = 'note';
     else if (locus === 'outside') scope = !blocking ? 'note' : input.policy === 'diff-plus-blocking' || !placed || breaksTest(finding, input.diffHunks) ? 'fix' : 'defer';
     else if (input.pass <= 1 && !AFTER_PASS_RAISERS.includes(raised)) scope = 'fix';
@@ -624,7 +624,8 @@ export function summarizeReviewLoop(rows: readonly Record<string, any>[], since:
     dedupedRows.set(key, r);
   }
   const loopRows = collapseVerifiedCleanPassRowsInPlace([...dedupedRows.values()], { runDirReal: options?.runDirReal, keyByChannel: true });
-  const passes = loopRows.filter(r => r.skill === 'review');
+  // A review carried across a doc-only commit is a copy of its pass, not another round.
+  const passes = loopRows.filter(r => r.skill === 'review' && !(r.carry_forward && loopRows.some(o => o.skill === 'review' && !o.carry_forward && String(o.pass) === String(r.pass))));
   const named = (dir: string) => { const n = /^p(\d+)$/.exec(dir)?.[1]; return loopRows.some(r => (n !== undefined && r.skill === 'review' && String(r.pass) === n) || (Array.isArray(r.findings) && r.findings.some((f: any) => typeof f?.ledger_id === 'string' && f.ledger_id.startsWith(`${dir}/`)))); };
   const passNo = (p: LedgerPass) => (p.fixCheck ? undefined : Number(/^p(\d+)$/.exec(p.name ?? '')?.[1] ?? NaN));
   const replaced = (n: number) => allPasses.some(q => (passNo(q) ?? NaN) > n && !q.targetedOnly && (q.judged !== false || named(q.name!)));

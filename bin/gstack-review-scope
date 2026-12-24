@@ -43,8 +43,9 @@ import { readBranchRoundSummary, unresolvedCapStopAt } from '../lib/branch-revie
 
 const HELP = `gstack-review-scope — finding scope for /ship's review loop (docs/ship-policy.md#review-scope)
 
-  classify --base <ref> --pass <n> [--range-base <sha>] [--policy frozen|diff-plus-blocking|all] [--findings <file>|-]
+  classify --base <ref> --pass <n> [--range-base <sha>] [--policy frozen|diff-plus-blocking|all] [--findings <file>|-] [--fix-p2]
                                       stamp each finding with locus, kind, blocking and scope (fix | defer | note);
+                                      --fix-p2 (a governed ship whose plan prints P2_FIX=true): every P2 is fix, on any pass;
                                       prints REVIEW_SCOPE: … and the classified JSON array (--json: JSON only)
   defer --findings <classified.json> [--out <file>]
                                       record each scope=defer finding for the PR body (no issue is filed);
@@ -158,7 +159,7 @@ function cmdClassify(rest: string[], json: boolean): number {
     const brought = before?.ok ? git(['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', before.out.trim(), mergeBase.out.trim()], repoRoot) : undefined;
     rangeHunks = baseMerged ? intersectHunks(parseHunks(range.out, untracked), diffHunks, brought?.ok ? new Set(brought.out.split('\n').filter(Boolean)) : undefined) : parseHunks(range.out, untracked);
   }
-  const scoped = scopeFindings(findings, { policy, pass, diffHunks, rangeHunks });
+  const scoped = scopeFindings(findings, { policy, pass, diffHunks, rangeHunks, fixP2: rest.includes('--fix-p2') });
   const line = scopeLine(policy, pass, scoped);
   process.stderr.write(line + '\n');
   process.stdout.write(json ? JSON.stringify({ policy, pass, range_base: pass > 1 ? rangeBase : null, findings: scoped }) + '\n' : line + '\n' + JSON.stringify(scoped, null, 2) + '\n');

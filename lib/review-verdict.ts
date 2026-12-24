@@ -9,7 +9,8 @@
 export type Verdict = { state: 'valid'; blocking: number; at: string[] } | { state: 'missing' } | { state: 'malformed'; why: string };
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
-const LOCUS = /^[\w./-]+:\d+$/;
+/** Route folders count as part of a path: app/p/[id]/page.tsx:3, app/(site)/page.tsx:3, app/@modal/page.tsx:3. */
+const LOCUS = /^[\w./()[\]@-]+:\d+$/;
 const GRAMMAR = /^REVIEW_VERDICT:\s*blocking=(\d+)(?:\s+at=(\S+))?$/;
 
 /** A line that tries to be the verdict line, wrappers removed (list marker, heading mark, whole-line bold or backticks), or null. */

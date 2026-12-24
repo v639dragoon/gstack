@@ -1,0 +1,30 @@
+## Governed ship
+
+Before Step 5, run `gstack-review-plan --policy-status`. With `GOVERNED_REVIEW=true`, run
+`gstack-diff-manifest <base> [<RUN_ID>]` then `gstack-review-budget plan "$MANIFEST_PATH" --cycle "$CYCLE" --host {{HOST_ID}}`.
+Start CYCLE at 0. Keep RUN_ID, CYCLE, MANIFEST_WTREE and the printed policy flags as literals across calls and handoffs.
+Refresh the manifest and plan on the candidate before Step 9. Pass `--run-id "$RUN_ID" --cycle "$CYCLE"` to every Step 9 plan and after `--` on every review pass.
+After a review fix, run `rerun-check "$RUN_ID" --cycle "$CYCLE"` against the prior reviewed candidate, then increment CYCLE and plan the new one. Stop when the plan refuses an exhausted repair budget.
+
+**Audits.** Before each planned coverage, plan-completion or documentation audit use
+`gstack-review-budget dispatch "$RUN_ID" <coverage-audit|plan-completion|doc-release> --cycle "$CYCLE"`.
+Bind external plan inputs with `--inputs-hash <hash>`. `AUDIT_REUSE=true` plus `DISPATCH=blocked reason=reused`
+carries the saved validated result and decisions without a launch. Settle accepted dispatches through
+`gstack-review-budget verdict "$RUN_ID" <gate> <clean|issues_found|error|timeout> --cycle "$CYCLE"`.
+Also record each attempt's gate, run id, cycle, skill, model, effort, verdict and manifest tree with `gstack-gate-log`.
+Code-reader dispatches and verdicts are recorded by `gstack-review-dispatch`.
+
+When `OUTCOME_MISSING=true`, show `Outcome metadata missing — treating this slice as FINAL (full release review at tier {TIER}). Set it with: ~/.claude/skills/gstack/bin/gstack-outcome set --id <id> --slice <n> [--final] [--flag-flip]`.
+
+Record reviewed findings and resolutions through `gstack-review-budget finding` and `resolve`. Record a reason for accepted
+or skipped findings (`--reason "<wrong|intentional|minor|deferred>: <why>"`). Fix and verify every affected instance.
+Keep the ordinary review log and approval gates.
+
+**A P2 is fixed while rounds are left, then a note.** One in a `NOTE_BLOCKING_CATEGORIES` category blocks like a P1; any other never does.
+Record every confirmed P2 with `finding` in the cycle that raised it, the last one included. While that cycle's plan prints `P2_FIX=true`, pass
+`--fix-p2` to Step 9.4's `classify` with `"severity":"P2"`, AUTO-FIX it after the blockers and never ASK, then `resolve` it `fixed`; one that needs
+an owner decision is `skipped` as `deferred:`. At `P2_FIX=false` it is a note: never fixed, never another pass.
+`## Advisories (not fixed)` replaces `## Review notes`: first every `P2_NOTE:` line of `gstack-review-budget report`, uncapped. With
+`AUTOFIX_INFORMATIONAL=false`, then list at most `MAX_ADVISORIES` other below-floor findings and advisory test stubs, with no fixes or approval prompts for them.
+At Step 11.5 require `gstack-review-budget complete "$RUN_ID" --cycle "$CYCLE" --require-audits`; at Step 16 add `--final`.
+Exit 2 and `INCOMPLETE=` stop advancement. Keep the output of `gstack-review-budget report "$RUN_ID"` with the invocation.

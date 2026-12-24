@@ -41,7 +41,7 @@ concerns, integration boundary issues, harm that can't be undone, and failure mo
 don't cover."`;
 }
 
-const dispatchNote = (ctx: TemplateContext) => ctx.host === 'codex' ? `via ${CODEX_SUBAGENT_DISPATCH}` : `through the Agent tool (\`subagent_type: "general-purpose"\`; pass ${FOREGROUND_IF_AVAILABLE}, since subagents run in the background by default from ${CC_BACKGROUND_DEFAULT_SINCE}; ${BACKGROUND_RECOVERY})`;
+const dispatchNote = (ctx: TemplateContext) => ctx.host === 'codex' ? `via ${CODEX_SUBAGENT_DISPATCH}` : `through the Agent tool (\`subagent_type: "general-purpose"\`, \`model: "sonnet"\`; pass ${FOREGROUND_IF_AVAILABLE}, since subagents run in the background by default from ${CC_BACKGROUND_DEFAULT_SINCE}; ${BACKGROUND_RECOVERY})`;
 
 function generateRedTeam(ctx: TemplateContext): string {
   const isShip = ctx.skillName === 'ship';

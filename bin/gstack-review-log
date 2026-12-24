@@ -35,6 +35,7 @@ GSTACK_BUN_CONFIG=/dev/null; case "${OSTYPE:-}" in msys*|cygwin*) if command -v 
 print_usage() {
   echo 'Usage: gstack-review-log [--finish TOKEN] [--findings FILE] (--payload JSON | [--] JSON)   (flags may appear before or after JSON)'
   echo '       gstack-review-log --start SKILL [--fix-range] [--reservation ID]'
+  echo '       gstack-review-log --carry-forward RUN_ID'
   echo '       gstack-review-log --abort-start TOKEN [--reason TEXT]'
   echo '       gstack-review-log --skip-record --skill <name> --reason <reason>'
   echo '       gstack-review-log --check-shared-libs TOKEN < finding.json'
@@ -85,6 +86,11 @@ ABORT_REASON=""
 ABORT_HAS_REASON=0
 
 case "$1" in
+  --carry-forward)
+    [ "$#" -eq 2 ] && [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || usage
+    MODE=carry-forward
+    CARRY_RUN="$2"
+    ;;
   --skip-record)
     MODE=skip-record
     shift
@@ -417,6 +423,14 @@ fi
 # a non-interactive session's gate findings are forced to action "open".
 SESSION_KIND=$("$SCRIPT_DIR/gstack-session-kind" 2>/dev/null || echo interactive)
 export GSTACK_STAMP_COMMIT_FULL="$COMMIT_FULL" GSTACK_STAMP_COMMIT_SHORT="$COMMIT_SHORT" GSTACK_STAMP_TREE="$TREE" GSTACK_STAMP_WTREE="$WTREE" GSTACK_STAMP_DIRTY="$DIRTY" GSTACK_STAMP_SESSION_KIND="$SESSION_KIND"
+if [ "$MODE" = carry-forward ]; then
+  GSTACK_REVIEW_RUN_ID="$CARRY_RUN" bun --no-env-file --config="${GSTACK_BUN_CONFIG:-/dev/null}" --tsconfig-override="${GSTACK_BUN_CONFIG:-/dev/null}" -e '
+    const { appendCarriedReviewRecords } = await import(process.env.GSTACK_REVIEW_LIB);
+    try { console.log(`CARRIED_REVIEWS=${appendCarriedReviewRecords(process.env.GSTACK_REVIEW_RUN_ID)}`); }
+    catch (e) { console.error(`gstack-review-log: carry-forward refused: ${e.message}`); process.exit(1); }
+  '
+  exit $?
+fi
 if [ "$MODE" = start ]; then
   if [ ! -f "$GSTACK_SHIP_BUDGET_MARKER" ]; then
     GSTACK_REVIEW_SKILL="$START_SKILL" GSTACK_REVIEW_FIX_RANGE="$START_FIX" bun --no-env-file --config="${GSTACK_BUN_CONFIG:-/dev/null}" --tsconfig-override="${GSTACK_BUN_CONFIG:-/dev/null}" -e '

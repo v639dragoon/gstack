@@ -255,7 +255,9 @@ export const statesNoBlocks = (raw: string) => { if (raw.startsWith('{') || BLOC
  */
 const SENTENCE = /(?<=[.!?])\s+/;
 const EXCEPTION = /(?<![A-Za-z])(?:except|but|other than|apart from|aside from|besides|unless|save for)(?![A-Za-z])/i;
-const PATH_LOCUS = /(?:[\w.-]+\/)+[\w.-]+:\d+|[\w.-]+\.\w+:\d+/;
+/** One folder of a path, a whole Next.js route folder included: [id], [...slug], [[...slug]], (group), (.)photo, @slot. Without them two different [id]/page.tsx:3 read as one place. */
+const FOLDER = String.raw`(?:[\w.-]+|\[{1,2}(?:\.{3})?[\w-]+\]{1,2}|\([\w.-]+\)[\w-]*|@[\w-]+)`;
+const PATH_LOCUS = new RegExp(String.raw`(?:${FOLDER}\/)+[\w.-]+:\d+|[\w.-]+\.\w+:\d+`);
 /** A verb rating its subject against a severity (GST-1628: "rises to CRITICAL", "reaches the CRITICAL floor", "would meet", "qualifies as"), denying like "is" does; the severity it names closes the clause.
  * "the <label>" rates only with a floor noun after it: without one the verb may take the finding as its object ("Neither fix hits the P0"). */
 const RATE_VERB = `(?:(?:would|could|will|can|does|do|did)\\s+)?(?:ris(?:e|es|en)|rose|reach(?:es|ed)?|hits?|meets?|met|cross(?:es|ed)?|climb(?:s|ed)?|escalat(?:e|es|ed)|qualif(?:y|ies|ied)|count(?:s|ed)?|amount(?:s|ed)?)`
@@ -920,6 +922,15 @@ const KIND_STATUS = '(?:noted|deferred|ruled|dismissed|lowered|downgraded|duplic
 const FINDING_KIND = new RegExp(`(?<![A-Za-z0-9])(?:${SEV_LIST}\\s+(?:findings?|duplicates?)|${KIND_STATUS}\\s+${SEV_LIST}|${SEV}(?:\\s*(?:,|/|\\bor\\b|\\band\\b|\\bnor\\b)\\s*${SEV})+)(?![A-Za-z0-9])(?!\\s*:)`, 'g');
 const blockingRow = (f: { label: string; raw: string }) => (rank(f.label) ?? 0) >= 4 && !statesNoBlocks(f.raw);
 
+const STRICT_READER = 'outside-voice/codex-structured';
+/**
+ * The governed brief opens every finding with its own [P0] to [P3], so a severity word its evidence quotes never changes it. Its P1
+ * blocks, which is this ledger's CRITICAL; the cited line stays byte for byte.
+ */
+const strictLabel = (raw: string, parsed: string) => {
+  const own = /^(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*)?\[(P[0-3])\]/.exec(raw)?.[1] ?? parsed;
+  return own.toUpperCase() === 'P1' ? 'CRITICAL' : own;
+};
 /**
  * A reply's findings, and with asked (its render carried the verdict ask, GST-2495) the check of its REVIEW_VERDICT line
  * (lib/review-verdict.ts, docs/review-policy.md#verdict-line). A well-formed verdict line never parses as a finding, and a valid
@@ -936,7 +947,10 @@ function parseReplyWithMode(reader: string, output: string, fixableRaises = true
   const verdict = asked ? parseVerdict(output) : undefined;
   const text = asked ? withoutVerdictLines(output) : output;
   const clean = text.split('\n').some(l => /^NO FINDINGS\.?$/.test(l.trim()));
-  const rows = parseLabelled(reader, text, fixableRaises, groupMode).filter(r => r.shaped || !clean).map(r => clean ? { ...r, anchored: r.fielded } : r);
+  const rows = parseLabelled(reader, text, fixableRaises, groupMode).filter(r => r.shaped || !clean).map(r => ({
+    ...r, ...(clean ? { anchored: r.fielded } : {}),
+    ...(reader === STRICT_READER ? { label: strictLabel(r.raw, r.label) } : {}),
+  }));
   if (verdict?.state !== 'valid') {
     const findings = rows.map(({ label, raw }) => ({ label, raw }));
     return { findings, ...(verdict ? { verdict: { state: verdict.state, parsed: findings.filter(blockingRow).length, ...(verdict.state === 'malformed' ? { why: verdict.why } : {}) } } : {}) };
@@ -1148,7 +1162,7 @@ export const mayBeUnavailable = (reader: string) => roleOf(reader) === 'outside-
 const unavailableOutput = (o: LedgerEvent) => typeof o.unavailable === 'string' && o.unavailable.trim().length > 0 && mayBeUnavailable(String(o.reader));
 const provenance = (o: LedgerEvent) => (o.outside && typeof o.outside === 'object' ? o.outside as OutsideProvenance : undefined);
 /** A collected read by the lane's own family (GST-4140): never outside coverage, so verify fails it. */
-const sameFamilyOutput = (o: LedgerEvent) => { const p = provenance(o); return !unavailableOutput(o) && !!p?.native_family && p.native_family !== 'unknown' && p.family !== 'unknown' && p.family === p.native_family; };
+const sameFamilyOutput = (o: LedgerEvent) => { const p = provenance(o); return o.reader !== 'outside-voice/codex-structured' && !unavailableOutput(o) && !!p?.native_family && p.native_family !== 'unknown' && p.family !== 'unknown' && p.family === p.native_family; };
 
 /**
  * The outside voice's record for the receipt (GST-4140): its last collected output, a review (completed) or missing coverage
@@ -1162,9 +1176,12 @@ export function outsideVoiceRecord(ledger: string): OutsideVoiceRecord | undefin
   if (!o) return undefined;
   const p = provenance(o);
   const family = p?.family ?? 'unknown';
-  const reason = unavailableOutput(o) ? String(o.unavailable) : p?.reported ? unverifiedRead(p.reported) : p ? unprovenCoverage(p) : UNPROVEN_FAMILY;
+  const governed = o.reader === 'outside-voice/codex-structured' && readLedger(ledger).some(e =>
+    e.event === 'rendered' && e.reader === o.reader && e.governor_gate === 'codex-structured');
+  const reason = unavailableOutput(o) ? String(o.unavailable) : p?.reported ? unverifiedRead(p.reported)
+    : governed && p?.provider === 'codex-cli' && family === 'openai' ? undefined : p ? unprovenCoverage(p) : UNPROVEN_FAMILY;
   return { status: reason ? 'unavailable' : 'completed', provider: p?.provider ?? 'unknown', model: p?.model ?? 'unknown', family,
-    ...(p?.native_family ? { native_family: p.native_family } : {}), ...(reason ? { reason } : {}) };
+    ...(governed ? { reviewer: 'codex-structured' as const } : {}), ...(p?.native_family ? { native_family: p.native_family } : {}), ...(reason ? { reason } : {}) };
 }
 
 export function readJsonl<T>(file: string): T[] {

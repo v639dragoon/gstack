@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from './spawn-sync';
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { resultLine, type ResultCodeName } from './result-codes';
 import { recordFinishProof } from './review-finish-proof';
@@ -16,6 +16,9 @@ import {
 import { isAuthoritativeForChannel, isLabOriginatedRecord, isLabSession, PROVENANCE_SPOOF_KEYS, stampToolProvenance } from './lab-provenance';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { gitRead, nonCodeReviewDelta, policyFlags, readPolicy } from './review-policy';
+import { governorProject } from './review-governor-packet';
+import { withFileLock } from './spend-ledger';
 import { resolveStateRoot } from './state-root';
 import { thisRunOwner } from './ship-run-record';
 
@@ -433,11 +436,84 @@ export function isCrossChannelReviewToken(token: string | undefined, env: NodeJS
   }
 }
 
+/** Lookup and independently validate the governor's one carry mechanism. */
+function carriedAudit(runId: unknown, oldTree: string, env = process.env): Record<string, any> | undefined {
+  if (typeof runId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(runId) ||
+      !env.GSTACK_REVIEW_REPO || !env.GSTACK_REVIEW_DIR || !env.GSTACK_STAMP_WTREE) return;
+  const policy = readPolicy(env.GSTACK_REVIEW_REPO);
+  if (!policyFlags(policy).nonCodeDelta) return;
+  try {
+    const { project } = governorProject(env.GSTACK_REVIEW_REPO, path.resolve(import.meta.dir, '../bin'), env);
+    const plan = JSON.parse(readFileSync(join(project, 'budgets', `${runId}.json`), 'utf8'));
+    if (JSON.stringify(plan.policy) !== JSON.stringify(policy)) return;
+    const rows = readFileSync(join(project, 'budgets', `${runId}.ledger.jsonl`), 'utf8').split('\n').filter(Boolean).map(text => JSON.parse(text));
+    const audit = rows.findLast(r => r.record_type === 'carry-forward' && r.run_id === runId &&
+      r.old_wtree === oldTree && r.new_wtree === env.GSTACK_STAMP_WTREE &&
+      r.branch_id === sha256(env.GSTACK_REVIEW_BRANCH || '') &&
+      r.policy_sha256 === plan.policy_sha256 && r.base === plan.base && r.new_sha === env.GSTACK_STAMP_COMMIT_FULL);
+    if (!audit) return;
+    const proof = nonCodeReviewDelta(env.GSTACK_REVIEW_REPO, oldTree, audit.new_wtree, policy);
+    if (!proof.allowed || proof.reason !== audit.reason || JSON.stringify(proof.files) !== JSON.stringify(audit.files)) return;
+    return audit;
+  } catch { return; }
+}
+
+/** Advice coverage proves unchanged supporting bytes, separately from the review carry. */
+function unchangedAdviceCoverage(repo: string, from: string, to: string, paths: unknown, env = process.env): string[] {
+  return sharedLibsSnapshotCoverage(repo, to, paths, env).filter(path => {
+    try { return gitRead(repo, ['ls-tree', '-z', from, '--', path]) === gitRead(repo, ['ls-tree', '-z', to, '--', path]); }
+    catch { return false; }
+  });
+}
+
+/** Carry only this invocation's already bound receipts; original rows remain intact. */
+export function carryReviewRecords(runId: string, env = process.env): Record<string, any>[] {
+  if (!env.GSTACK_REVIEW_LOG) return [];
+  let rows: Record<string, any>[];
+  try { rows = readFileSync(env.GSTACK_REVIEW_LOG, 'utf8').split('\n').filter(Boolean).map(text => JSON.parse(text)); }
+  catch (error: any) { if (error.code === 'ENOENT') return []; throw error; }
+  const carried: Record<string, any>[] = [];
+  for (const [index, rec] of rows.entries()) {
+    if (rec.run_id !== runId || !['review', 'adversarial-review'].includes(rec.skill) || !isAuthoritativeForChannel(rec, env) ||
+        rec.completed !== true || rec.converged !== true || rec.review_binding?.state !== 'verified' ||
+        rec.review_binding.start_wtree !== rec.wtree || rec.review_binding.end_wtree !== rec.wtree) continue;
+    const audit = carriedAudit(runId, rec.wtree, env);
+    if (!audit || rows.some(r => r.carry_forward?.audit_id === audit.audit_id && r.reused_from === index + 1)) continue;
+    const findings = Array.isArray(rec.findings) ? rec.findings.map(f => record(f) && f.advisory === true
+      ? { ...f, snapshot_covered_paths: unchangedAdviceCoverage(env.GSTACK_REVIEW_REPO!, audit.old_wtree, audit.new_wtree, f.evidence_paths, env) } : f) : rec.findings;
+    carried.push({ ...rec, ...(findings ? { findings } : {}), wtree: audit.new_wtree, commit_full: env.GSTACK_STAMP_COMMIT_FULL,
+      // The proven content, not HEAD's: a release note still uncommitted here is committed next, and the ship's last check compares this with that tree.
+      tree: audit.new_wtree, commit: env.GSTACK_STAMP_COMMIT_SHORT, dirty: env.GSTACK_STAMP_DIRTY === 'true',
+      review_binding: { ...rec.review_binding, start_wtree: audit.new_wtree, end_wtree: audit.new_wtree },
+      carry_forward: audit, original_binding: rec.review_binding, reused_from: index + 1,
+      carried_at: new Date().toISOString() });
+  }
+  return carried;
+}
+
+/** Keep the carry append idempotent even when two continuations race. */
+export function appendCarriedReviewRecords(runId: string, env = process.env): number {
+  const log = env.GSTACK_REVIEW_LOG;
+  if (!log) throw new Error('review log path unavailable');
+  return withFileLock(log + '.carry', () => {
+    const rows = carryReviewRecords(runId, env);
+    if (rows.length) appendFileSync(log, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+    else {
+      const existing = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map(row => JSON.parse(row)) : [];
+      const carried = existing.some(row => row.run_id === runId && row.wtree === env.GSTACK_STAMP_WTREE &&
+        row.carry_forward?.audit_id && isAuthoritativeForChannel(row, env) &&
+        carriedAudit(runId, row.carry_forward.old_wtree, env)?.audit_id === row.carry_forward.audit_id);
+      if (!carried) throw new Error('no completed review rows match the governor carry proof');
+    }
+    return rows.length;
+  });
+}
+
 export function bindReview(rec: Record<string, any>, token: string, env = process.env, findingsPath?: string): Record<string, any> {
   if (rec.skill === 'review-start-abort' || rec.via === 'abort-start') {
     throw new Error('review-log: review-start-abort rows are written only by gstack-review-log --abort-start');
   }
-  for (const key of ['commit_full', 'tree', 'wtree', 'dirty', 'review_binding', 'review_freshness', 'finish_wtree', 'shared_libs_coverage_version', 'status_source', 'findings_total', 'findings_open', 'findings_resolved', 'findings_file', 'findings_sha256', 'scope', 'fix_base', 'read_only', 'logged_branch_id', 'merge_base', 'base_sha']) delete rec[key];
+  for (const key of ['commit_full', 'tree', 'wtree', 'dirty', 'review_binding', 'review_freshness', 'finish_wtree', 'shared_libs_coverage_version', 'status_source', 'findings_total', 'findings_open', 'findings_resolved', 'findings_file', 'findings_sha256', 'scope', 'fix_base', 'read_only', 'logged_branch_id', 'merge_base', 'base_sha', 'carry_forward', 'original_binding']) delete rec[key];
   if (rec.skill === 'review') for (const key of ['outside_voice', 'outside_status', 'outside_provider']) delete rec[key];
   if (typeof rec.range_base === 'string' && rec.range_base.trim() && !/^[0-9a-f]{7,64}$/i.test(rec.range_base.trim())) {
     throw new Error('REVIEW_RANGE_BASE_INVALID: range_base must be a hex commit SHA');
@@ -524,8 +600,11 @@ export function bindReview(rec: Record<string, any>, token: string, env = proces
   }
   if (rec.skill === 'review-fix-check') for (const key of ['fix_check_base', 'run', 'grant', 'pr', 'hunks']) delete rec[key];
   const end = env.GSTACK_STAMP_WTREE;
+  const carry = ['review', 'adversarial-review'].includes(rec.skill) && start && start.scope !== 'fix-range' &&
+    start.fix_base === undefined && !start.scoped_recheck && end && start.wtree !== end &&
+    rec.completed === true && rec.converged === true ? carriedAudit(rec.run_id, start.wtree, env) : undefined;
   const state = !start || !end ? 'uncaptured'
-    : start.wtree !== end ? 'changed'
+    : start.wtree !== end && !carry ? 'changed'
     : rec.completed !== true || rec.converged !== true ? 'incomplete' : 'verified';
   const branchId = typeof start?.branch === 'string' && start.branch.length > 0 ? { branch_id: sha256(start.branch) } : {};
   const narrowed = start?.scope === 'fix-range' || start?.fix_base !== undefined;
@@ -545,9 +624,13 @@ export function bindReview(rec: Record<string, any>, token: string, env = proces
   // so Step 11.5 cannot bind it and it never becomes CURRENT; only a later full pass can.
   rec.review_binding = narrowed && (state === 'incomplete' || state === 'verified')
     ? { state: 'fix-range', fix_base: rec.fix_base, range_start_wtree: start.wtree, range_end_wtree: end, started_at: start.started_at, ...branchId }
-    : { state, start_wtree: start?.wtree, end_wtree: end, started_at: start?.started_at, ...branchId };
+    : { state, start_wtree: carry ? end : start?.wtree, end_wtree: end, started_at: start?.started_at, ...branchId };
   const verified = rec.review_binding.state === 'verified';
   if (verified) rec.wtree = end;
+  if (carry && verified) {
+    rec.carry_forward = carry;
+    rec.original_binding = { start_wtree: start.wtree, end_wtree: start.wtree };
+  }
   // A /review finish that consumed its own start also fingerprints the checkout as it stands now, so the Stop hook can
   // tell later whether anything changed after the review was logged (lib/review-finish-proof.ts). A pass that changed
   // the files and reports no issue gets no fingerprint: it reviewed something other than what it left behind.
@@ -567,7 +650,10 @@ export function bindReview(rec: Record<string, any>, token: string, env = proces
       if (!fingerprint) continue;
       finding.fingerprint = fingerprint;
       finding.snapshot_covered_paths = verified && finding.action === 'skipped'
-        ? sharedLibsSnapshotCoverage(env.GSTACK_REVIEW_REPO!, end!, finding.evidence_paths, env) : [];
+        ? carry
+          ? unchangedAdviceCoverage(env.GSTACK_REVIEW_REPO!, carry.old_wtree, end!, finding.evidence_paths, env)
+          : sharedLibsSnapshotCoverage(env.GSTACK_REVIEW_REPO!, end!, finding.evidence_paths, env)
+        : [];
     }
   }
   return rec;

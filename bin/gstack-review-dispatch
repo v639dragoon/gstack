@@ -39,7 +39,12 @@ import { SLICE_CAP, listSha, planNote, planSlices, selectionNames, sliceMembers,
 import { assertPassLedgerDir, buildManifest, chunkCount, chunkOf, manifestPath, markReader, planCyberRetry, readManifest, redTeamChecklist, renderReader, renderStage, resolveLegacyChecklistPath, withAuditModel, writeManifest, STAGES, type Extra, type Manifest, type PassReader, type ReaderState, type Stage } from '../lib/review-pass';
 import { evaluateReviewStages, formatStageStatusLines, validateStageResume } from '../lib/review-stages';
 import { classifyOutsideReview, detectReturnedRefusal } from '../lib/outside-review-result';
-import { classifyDiff, diffCommand, type Dispatch } from '../lib/review-depth';
+import { classifyDiff, diffCommand } from '../lib/review-depth';
+import type { Dispatch } from '../lib/review-plan-governor';
+import { assertGovernedBriefFits, loadGovernorContext, renderGovernedBrief, type GovernorMetadata } from '../lib/review-governor-packet';
+import { governedReplyAccepted, runGovernedVoice } from '../lib/review-dispatch-voice';
+import { readGovernedPolicy } from '../lib/review-policy';
+import { governorSent, governorCollected } from '../lib/review-dispatch-governor';
 import { mayExclude, policySelection, selectFor } from '../lib/review-selection';
 import { collectLive, reviewPlanTimeoutMs } from '../lib/review-collect';
 import { resultLine, resultLineWithDocs } from '../lib/result-codes';
@@ -135,6 +140,7 @@ const HELP = `gstack-review-dispatch — verbatim reviewer briefs and loss-free 
       prints exact-tree bound, incomplete, and stale stage status (exits 0 only when all mandatory stages are bound on a clean tree)
   resume --manifest <file> --reader <reader>
       single-stage resume of one incomplete reader on an exact unchanged clean tree (capped at 1 resume per reader per tree; refuses STAGE_RESUME_STALE_TREE on tree edits and refuses cyber_policy_refused outside-voice readers)
+  governed-voice --manifest <f> [--native-model <id>]: run the staged codex-structured voice and collect its verdict
   verify --ledger <f> [--targeted-out <file>] [--outside-voice-out <file>] [--manifest <file>] [--stages-out <file>]
       on a clean ledger prints OUTSIDE_VOICE_RECORD: {"status","provider","model","family"[,"native_family"][,"reason"]} for the last
       collected outside voice, and --outside-voice-out writes it as JSON (a ledger with no outside voice leaves the file alone; one with an outside voice removes it first and writes it only when clean; gstack-ship-receipt write --outside-voice takes it; completed only for a recognized family beside a
@@ -274,6 +280,11 @@ function render(): number {
     return EXIT.refused;
   }
   const name = flag('--name');
+  const run = flag('--run-id');
+  if (name === 'codex-structured' && (role !== 'outside-voice' || !run)) throw new BriefError('codex-structured needs the outside-voice role and the saved governor run');
+  const governor = name === 'codex-structured' && run
+    ? loadGovernorContext(renderRoot, path.join(ROOT, 'bin'), run, flag('--cycle') === undefined ? undefined : Number(flag('--cycle')), flag('--acceptance'))
+    : undefined;
   const diffBase = flag('--diff-base');
   const rawChecklist = flag('--checklist');
   const checklist = rawChecklist ? resolveLegacyChecklistPath(rawChecklist) : role === 'red-team' ? redTeamChecklist(ROOT) : undefined;
@@ -316,13 +327,14 @@ function render(): number {
   };
   const tree = checkoutTree(workdir);
   if (!tree) throw new BriefError(`cannot read HEAD^{tree} and the toplevel of ${workdir}; a brief names the checkout its reply must prove`);
-  const text = withWorkspace(renderBrief(role, slots, sectionTextsAll(ROOT)), workdir, readers, { verdict: true });
+  const text = withWorkspace(governor ? renderGovernedBrief(slots, governor) : renderBrief(role, slots, sectionTextsAll(ROOT)), workdir, readers, { verdict: true });
+  if (governor) assertGovernedBriefFits(text);
   fs.mkdirSync(out, { recursive: true, mode: 0o700 });
   const file = path.join(path.resolve(out), briefFile(role, name));
   fs.writeFileSync(file, text, { mode: 0o600 });
   const ledger = flag('--ledger') ?? path.join(out, 'review-ledger.jsonl');
   const sha = promptHash(text);
-  appendEvent(ledger, { event: 'rendered', reader: readerKey(role, name), role, name: name ?? null, file, sha256: sha, bytes: Buffer.byteLength(text), workdir, tree, verdict: 1, ...(outsideDocsOnly ? { brief_scope: 'docs' } : {}), ...(own.includes('--light-reliability') ? { brief_profile: 'light-reliability' } : {}), ...(diffFile.diff_file ? { payload: { file: diffFile.diff_file, sha256: diffFile.diff_sha256 } } : {}), ...(disclosureDigest(sel.disclosure) ? { exclude: disclosureDigest(sel.disclosure) } : {}), readers: readers.digest });
+  appendEvent(ledger, { event: 'rendered', reader: readerKey(role, name), role, name: name ?? null, file, sha256: sha, bytes: Buffer.byteLength(text), workdir, tree, verdict: 1, ...(governor ? { governor: governor.metadata, governor_gate: 'codex-structured', governor_floor: true } : {}), ...(outsideDocsOnly && !governor ? { brief_scope: 'docs' } : {}), ...(own.includes('--light-reliability') ? { brief_profile: 'light-reliability' } : {}), ...(diffFile.diff_file ? { payload: { file: diffFile.diff_file, sha256: diffFile.diff_sha256 } } : {}), ...(disclosureDigest(sel.disclosure) ? { exclude: disclosureDigest(sel.disclosure) } : {}), readers: readers.digest });
   process.stdout.write(`BRIEF: reader=${readerKey(role, name)} sha256=${sha} bytes=${Buffer.byteLength(text)} file=${file}\n`);
   return EXIT.ok;
 }
@@ -670,7 +682,7 @@ function pass(): number {
   const j = runPlan('gstack-review-dispatch pass', base, effectivePlanArgs, true);
   if (j.stopLine) { process.stderr.write(j.stopLine + '\n'); return EXIT.fail; }
   if (j.status !== 0) { process.stderr.write(j.stderr ?? ''); return EXIT.fail; }
-  const p = JSON.parse(j.stdout) as PlanScopeJson & { next: { step: string; readOnly?: true; narrowRecheck?: true }; scope_decision?: { mode: string; narrow_recheck: boolean; merge_base: string | null; base_sha?: string | null; range_base: string | null; diff_base: string | null; native_voice_base: string | null; outside_voice_base: string | null; voices?: { native_covered: boolean; outside_covered: boolean; reviewed_numbers: string | null } }; dispatches: Dispatch[]; targeted?: { classes: string[] }; fix_range?: { base: string } | null; review_exclude?: Record<string, unknown> & { state: string; excluded?: number; kept_files?: unknown; references?: unknown }; readers?: EffectiveReaders; branch_review?: { rounds?: number; cap?: number; blocked?: boolean; reason?: string | null; lines?: string[]; head?: string; tree?: string; dirty?: boolean; unresolved_blockers?: string[]; transient_refusal?: boolean; soft_stop_only?: boolean; live_refusal?: boolean }; review_evidence?: { valid?: boolean; head?: string; tree?: string }; task_continuity?: { status?: string; reason?: string; decision?: { review_action?: string } } };
+  const p = JSON.parse(j.stdout) as PlanScopeJson & { next: { step: string; readOnly?: true; narrowRecheck?: true }; scope_decision?: { mode: string; narrow_recheck: boolean; merge_base: string | null; base_sha?: string | null; range_base: string | null; diff_base: string | null; native_voice_base: string | null; outside_voice_base: string | null; voices?: { native_covered: boolean; outside_covered: boolean; reviewed_numbers: string | null } }; dispatches: Dispatch[]; governor?: GovernorMetadata; risky_full_review?: boolean; targeted?: { classes: string[] }; fix_range?: { base: string } | null; review_exclude?: Record<string, unknown> & { state: string; excluded?: number; kept_files?: unknown; references?: unknown }; readers?: EffectiveReaders; branch_review?: { rounds?: number; cap?: number; blocked?: boolean; reason?: string | null; lines?: string[]; head?: string; tree?: string; dirty?: boolean; unresolved_blockers?: string[]; transient_refusal?: boolean; soft_stop_only?: boolean; live_refusal?: boolean }; review_evidence?: { valid?: boolean; head?: string; tree?: string }; task_continuity?: { status?: string; reason?: string; decision?: { review_action?: string } } };
   const step = p.next.step;
   if (p.citation && (!own.includes('--voices') || id !== 'p2-voices' || path.resolve(out) !== citationOut(p.citation) || !outsideDocsScopeFromPlan(p) ||
     explicitLedger || flag('--extras') || flag('--diff-base') || fs.existsSync(out)))
@@ -679,6 +691,7 @@ function pass(): number {
   const planLines = [...text.stdout.trimEnd().split('\n'), ...fixChecks.map(d => `FIX_CHECK: planned effort=${d.effort} (Step 3.5 runs it on its own; not in this manifest)`)];
   const root = git(['rev-parse', '--show-toplevel'])?.trim() ?? process.cwd();
   const planHistory = parsePlanHistoryArgs(effectivePlanArgs);
+  if (readGovernedPolicy(root) && !p.governor) throw new BriefError('governed ship pass requires --run-id and --cycle after --; first run the review budget plan');
   if (p.task_continuity?.decision?.review_action === 'blocked_by_hold') {
     process.stdout.write(planLines.join('\n') + '\n');
     process.stderr.write(`gstack-review-dispatch pass: TASK_CONTINUITY_HOLD: ${p.task_continuity.reason ?? 'explicit hold active'}\n`);
@@ -722,9 +735,9 @@ function pass(): number {
   const rangeBase = step === 'scoped' ? git(['rev-parse', '--verify', '--quiet', `${p.fix_range?.base ?? ''}^{commit}`])?.trim() : undefined;
   if (step === 'scoped' && !rangeBase) throw new BriefError('a scoped plan names no readable fix range base');
   const mergeBase = mergeBaseWith(base);
-  const explicitBase = p.next.readOnly ? undefined : flag('--diff-base');
+  const explicitBase = p.next.readOnly || p.risky_full_review ? undefined : flag('--diff-base');
   if (p.next.readOnly) planLines.push(`READ_ONLY: this review reads the whole PR diff from the merge base${flag('--diff-base') ? ` (--diff-base ${flag('--diff-base')} ignored)` : ''}`);
-  const requested = explicitBase ?? rangeBase;
+  const requested = p.risky_full_review ? undefined : explicitBase ?? rangeBase ?? (p.governor && step === 'full' ? p.fix_range?.base : undefined);
   const baseMerged = !!requested && !!mergeBase && requested !== mergeBase && spawnSync('git', ['merge-base', '--is-ancestor', mergeBase, requested], { encoding: 'utf8', timeout: 60_000 }).status === 1;
   if (baseMerged) planLines.push(`RANGE_BASE_MOVED: ${requested!.slice(0, 12)} predates a merge of ${base} (merge base now ${mergeBase!.slice(0, 12)}), so every reader reads the whole PR diff from the merge base and nothing that merge brought is reviewed as the PR's change`);
   const diffBase = baseMerged ? mergeBase : requested ?? mergeBase;
@@ -755,9 +768,10 @@ function pass(): number {
   const baseSha = sd?.base_sha && /^[0-9a-f]{40}$/i.test(sd.base_sha)
     ? sd.base_sha.toLowerCase()
     : (git(['rev-parse', '--verify', '--quiet', `origin/${base}^{commit}`])?.trim().toLowerCase() ?? git(['rev-parse', '--verify', '--quiet', `${base}^{commit}`])?.trim().toLowerCase());
-  const voiceBase = sd?.native_voice_base && sd.native_voice_base !== diffBase ? sd.native_voice_base : undefined;
-  const outsideVoiceBase = sd?.outside_voice_base && sd.outside_voice_base !== diffBase ? sd.outside_voice_base : undefined;
+  const voiceBase = !p.governor && sd?.native_voice_base && sd.native_voice_base !== diffBase ? sd.native_voice_base : undefined;
+  const outsideVoiceBase = !p.governor && sd?.outside_voice_base && sd.outside_voice_base !== diffBase ? sd.outside_voice_base : undefined;
   const m = buildManifest({ pass: id, out, ledger: passLedger, base, diffBase, root, checklistRoot: flag('--checklist-root') ?? ROOT,
+    ...(p.governor ? { governor: loadGovernorContext(root, path.join(ROOT, 'bin'), p.governor.run_id, p.governor.cycle) } : {}),
     dispatches: step === 'fix-check' ? p.dispatches : p.dispatches.filter(d => d.role !== 'fix-check'), next: step, planLines, learnings: readFile(flag('--learnings-file'), 'learnings') ?? null, extras,
     targetedClasses: p.targeted?.classes, mergeBase, baseSha, rangeBase: flag('--diff-base') || baseMerged ? undefined : rangeBase,
     voiceBase,
@@ -791,6 +805,13 @@ function pass(): number {
       m.bound_head = admitted.round.head;
       m.bound_tree = admitted.round.tree;
     }
+  }
+  if (p.governor && m.readers.some(r => r.governor_gate === 'red-team') &&
+    !m.governor?.plan.reviewers.some((r: { gate: string }) => r.gate === 'red-team')) {
+    const registration = runScriptSync(path.join(ROOT, 'bin/gstack-review-budget'),
+      ['register-upstream', p.governor.run_id, 'red-team', '--cycle', String(p.governor.cycle)],
+      { cwd: root, encoding: 'utf8', timeout: 30_000 });
+    if (registration.status !== 0) throw new BriefError(`cannot register planned red team: ${registration.stdout} ${registration.stderr}`);
   }
   if (p.citation) fs.mkdirSync(m.out, { mode: 0o700 });
   fs.mkdirSync(m.out, { recursive: true, mode: 0o700 });
@@ -924,6 +945,7 @@ function passStep(cmd: string): number {
   if (cmd === 'retry') {
     if (m.citation) throw new BriefError('citation correction is the final review; no retry');
     const r = m.readers.find(x => x.reader === flag('--reader'));
+    if (r?.governor_gate === 'codex-structured') throw new BriefError('governed Codex has one retry managed by governed-voice');
     if (r?.role !== 'outside-voice' || !flag('--error-file')) { process.stderr.write('gstack-review-dispatch retry: --manifest <f> --reader <an outside voice> --error-file <its host error>\n'); return EXIT.usage; }
     const checked = classifyOutsideReview({ text: '', gate: 'review', exit: 1, providerError: readFile(flag('--error-file'), 'host error') });
     if (checked.reason !== 'cyber_policy_refused') { process.stdout.write(`RETRY: none reader=${r.reader} (not a cyber_policy refusal; recorded as unavailable coverage as before)\n`); return EXIT.ok; }
@@ -1177,6 +1199,7 @@ function main(): number {
   if (!cmd || cmd === '--help' || cmd === '-h') { process.stdout.write(HELP + '\n'); return cmd ? EXIT.ok : EXIT.usage; }
   if (cmd === 'render') return render();
   if (cmd === 'pass') return pass();
+  if (cmd === 'governed-voice') return runGovernedVoice(flag('--manifest'), flag('--native-model'), path.join(ROOT, 'bin'));
   if (cmd === 'program') return program();
   if (cmd === 'audit-fetch') return auditFetch();
   if (cmd === 'sweep') return sweep();
@@ -1206,6 +1229,7 @@ function main(): number {
         return EXIT.fail;
       }
       const r = recordSent(ledger, reader, sent);
+      if (r.ok) governorSent(ledger, reader, path.join(ROOT, 'bin'));
       process.stdout.write(r.ok ? `BRIEF_SENT: reader=${reader} sha256=${r.sent} match\n`
         : `BRIEF_MISMATCH: reader=${reader} rendered=${r.rendered ?? 'none'} sent=${r.sent} (dispatch the rendered file unchanged; this reader's review does not count)\n`);
       return r.ok ? EXIT.ok : EXIT.fail;
@@ -1256,7 +1280,13 @@ function main(): number {
     const voiceFlags = ['--outside-model', '--outside-provider', '--native-model'].filter(f => flag(f) !== undefined);
     if (voiceFlags.length && !mayBeUnavailable(reader)) { process.stderr.write(`gstack-review-dispatch collect: ${voiceFlags.join(', ')} record the outside voice's provenance; ${reader} is not the outside voice\n`); return EXIT.usage; }
     const outside = mayBeUnavailable(reader) ? outsideProvenance({ model: flag('--outside-model'), provider: flag('--outside-provider'), nativeModel: flag('--native-model'), output }) : undefined;
-    const same = outside && unavailable === undefined ? sameFamily(outside) : undefined;
+    const governedCodex = reader === 'outside-voice/codex-structured' && readLedger(ledger).some(e =>
+      e.event === 'rendered' && e.reader === reader && e.governor_gate === 'codex-structured');
+    if (governedCodex && (unavailable !== undefined || outside?.provider !== 'codex-cli' || outside.family !== 'openai' ||
+      !governedReplyAccepted(output) || !['clean', 'findings'].includes(classifyOutsideReview({ text: output, gate: 'structured' }).verdict))) {
+      throw new BriefError('governed Codex collection requires a Codex reply with a valid closing verdict');
+    }
+    const same = !governedCodex && outside && unavailable === undefined ? sameFamily(outside) : undefined;
     if (same) {
       process.stdout.write(`COLLECT_SAME_FAMILY: reader=${reader} model=${outside!.model} family=${outside!.family} native=${outside!.native_model} (${same}: a same-family fallback is one voice, never outside coverage; nothing was merged. Rerun the outside voice on another family. When no other family can read it, record the missing second-model read by collecting a file that holds only the reason, not this reply (--unavailable refuses output that holds findings), with --unavailable '<reason>'; crew/docs/troubleshooting.md#collect-same-family)\n`);
       return EXIT.fail;
@@ -1320,6 +1350,7 @@ function main(): number {
         return EXIT.fail;
       }
       if (unavailable !== undefined) { process.stdout.write(`COLLECT_UNAVAILABLE: reader=${reader} sha256=${r.sha} reason=${JSON.stringify(unavailable)} (missing outside coverage: unavailable, never clean)\n`); return EXIT.ok; }
+      if (rendered?.governor && r.review) governorCollected(ledger, reader, path.join(ROOT, 'bin'), r);
       if (!r.review && r.returnedRefusal) {
         const errPrefix = r.returnedRefusal.code === 'cyber_policy_refused' ? 'returned_refusal (refused under cyber_policy)' : 'returned_refusal';
         if (mf && plan) { markReader(plan, reader, 'failed', { output: outFile, error: `${errPrefix}: ${r.returnedRefusal.reason}` }); writeManifest(mf, plan); }

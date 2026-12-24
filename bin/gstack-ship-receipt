@@ -50,10 +50,11 @@ import { ghSpawnSync } from '../lib/gh-poll';
 import { handOff, hostPublishes } from '../lib/host-publish';
 import { EXIT, exitTableHelp, NO_STOP_CLASSES, type PregateFile, type ShipReceipt } from '../lib/headless-artifacts';
 import { gateOutcomeLine } from '../lib/gate-outcomes';
-import { activeBlockedFromLedger, DEFAULT_BLOCKED_NEXT_ACTION, formatReviewBlockedLine, hasMatchedEpisodeAtTree, matchedEpisodeTrees, readLedger, verify as verifyReviewLedger } from '../lib/review-ledger';
+import { activeBlockedFromLedger, DEFAULT_BLOCKED_NEXT_ACTION, formatReviewBlockedLine, hasMatchedEpisodeAtTree, matchedEpisodeTrees, outsideVoiceRecord, readLedger, verify as verifyReviewLedger } from '../lib/review-ledger';
 import { verifySlices } from '../lib/review-slices';
 import { checkReviewWrite, receiptReviewProblem } from '../lib/review-eligibility';
 import { citationClearance } from '../lib/review-citation';
+import { readGovernedPolicy } from '../lib/review-policy';
 import { isNotReviewed, NOT_REVIEWED } from '../lib/not-reviewed';
 import { resultLine, resultLineWithDocs } from '../lib/result-codes';
 import { versionAtRef } from '../lib/restamp';
@@ -320,6 +321,11 @@ function callsArg(rest: string[]): number | undefined {
 
 async function cmdWrite(rest: string[], json: boolean): Promise<number> {
   const repoRoot = git(['rev-parse', '--show-toplevel']) ?? process.cwd();
+  const governed = !!readGovernedPolicy(repoRoot);
+  if (rest.includes('--not-reviewed') && governed) {
+    process.stderr.write(resultLine('gstack-ship-receipt write', 'RECEIPT_INVALID', 'the tracked review policy requires a governed review pass; run Steps 9–11.5 and write with --review-loop, --outside-voice and --governed-voice-ledger') + '\n');
+    return EXIT.refused;
+  }
   const checkedOut = git(['rev-parse', 'HEAD'], repoRoot);
   const head = flag(rest, '--head') ?? checkedOut;
   if (!head) { process.stderr.write('gstack-ship-receipt write: --head is required outside a git repository\n'); return EXIT.usage; }
@@ -597,6 +603,14 @@ async function cmdWrite(rest: string[], json: boolean): Promise<number> {
     const clearing = ruledOpen.length ? await import('../lib/review-trailer-clearing') : undefined;
     const byTrailer = clearing ? clearing.clearByTrailer(repoRoot, { head: at, baseRef, rows, open: blockers }) : [];
     const voice = outsideVoiceArg(flag(rest, '--outside-voice'));
+    if (governed || voice?.reviewer === 'codex-structured') {
+      const voiceLedger = flag(rest, '--governed-voice-ledger') ?? ledgerArg;
+      const recorded = voiceLedger && verifyReviewLedger(voiceLedger).clean ? outsideVoiceRecord(voiceLedger) : undefined;
+      if (!governed || voice?.status !== 'completed' || voice.reviewer !== 'codex-structured' ||
+        !recorded || Object.keys(voice).some(key => voice[key as keyof typeof voice] !== recorded[key as keyof typeof recorded])) {
+        throw new Error('governed ship needs the completed codex-structured record from verify and its --governed-voice-ledger');
+      }
+    }
     if (citationReview || (reviewLoop?.passes === 0 && reviewLoop.rounds === 2 && !reviewLoop.fix_checks)) {
       if (!citationReview || !ledgerArg || reviewLoop?.rounds !== 2 || !loopRaw || byTrailer.length || ruledOpen.length !== 1)
         throw new Error('citation correction needs both rounds, the original open blocker and the final factual ledger');
