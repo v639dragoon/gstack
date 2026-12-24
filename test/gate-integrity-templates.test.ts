@@ -60,7 +60,7 @@ test('/ship runs the gate scan before the Red Team, again after the coverage chi
   const parent = between(coverage, '**Parent processing:**', '**Audit failure:**');
   expectOrdered(parent, ['6. Print a one-line summary', '7. **Rescan gate edits after the child returns.**', '{{GATE_SCAN_BLOCK}}'], 'Step 7 parent rescan');
   expectMentions(compact(parent), [['never', 'paths', 'child', 'reported'], ['child', 'green', 'claim']], 'Step 7 parent rescan');
-  const child = between(coverage, '````text', '````');
+  const child = read('ship/sections/test-coverage-audit.md.tmpl');
   expectAbsent(child, ['GATE_SCAN_BLOCK', 'gate_id'], 'Step 7 child prompt');
   expect(child).toContain('{"coverage_pct":N,"gaps":N,"diagram":');
 });
@@ -79,7 +79,7 @@ test('/ship gate findings take the four gate options in order and persist the re
 
 test('/ship passes a lane on its runner summary with three never-merged tests_ran states', () => {
   const step5 = between(read('ship/sections/tests.md.tmpl'), '## Step 5: Run tests', '## Step 6:');
-  expectOrdered(step5, ['`tests_ran: N`', '`tests_ran: 0`', 'ZERO-RUN', '`tests_ran: unknown`', '`count unavailable`', '{{TEST_FAILURE_TRIAGE}}'], 'Step 5 count states');
+  expectOrdered(step5, ['`tests_ran: N`', '`tests_ran: 0`', 'ZERO-RUN', '`tests_ran: unknown`', '`count unavailable`', '{{SECTION:test-failure-triage}}'], 'Step 5 count states');
   expectMentions(compact(step5), [['runner summary', 'not', 'exit 0 alone'], ['zero-run', 'failed lane'], ['never', 'merge']], 'Step 5 count states');
   const stage4 = compact(between(read('ship/sections/verify-and-push.md.tmpl'), '### 4. Verify the frozen candidate', '### 5. Report, then push'));
   expect(stage4).toMatch(/\| ZERO-RUN[^|]*\|[^|]*STALE-equivalent[^|]*never FRESH/);

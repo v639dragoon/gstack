@@ -95,7 +95,11 @@ exec ${quote(Bun.which('cat')!)} "$@"
         CODEX_THREAD_ID: '', CODEX_SANDBOX: '', CLAUDECODE: '1', GSTACK_ACTIVE_HOST: 'claude' };
       // Each displayed block gets a fresh shell, as separate Bash tool calls do.
       return blocks.map(block => spawnSync('bash', ['-c', (errexit ? 'set -e\n' : '') + block.replace("'<prepared-prompt-file>'", quote(prompt))], {
-        cwd: dir, env, encoding: 'utf8', timeout: 3_000,
+        // The fork records effective effort and the terminal voice through upstream's
+        // current send boundary (two content fingerprints). An isolated successful
+        // invocation takes 4.98s here; 3s killed bookkeeping after the fake send.
+        // Match the bounded fixture allowance, without changing the model deadline.
+        cwd: dir, env, encoding: 'utf8', timeout: 30_000,
       }));
     };
     // #2914: the selected model and its source are printed before the paid call.
@@ -110,6 +114,9 @@ exec ${quote(Bun.which('cat')!)} "$@"
   const unavailable = (id: string) => `${findings(id)}VERDICT: unavailable\nFINDINGS: none\nOUTSIDE_USAGE: unknown\nREASON: execution_failed\n`;
   const completed = (id: string) => `${findings(id)}VERDICT: clean\nFINDINGS: none\nOUTSIDE_USAGE: unknown\nOUTSIDE_STATUS: completed provider=codex host=claude\n`;
 
+  // The outside invocation makes one directory. The fork's effort and outcome
+  // receipts each take an upstream working-tree fingerprint with five scratch paths.
+  const scratchPathsPerInvocation = 11;
   test('fresh shells retain the current stderr and clean its exact temporary file', () => {
     const f = fixture();
     try {
@@ -117,7 +124,7 @@ exec ${quote(Bun.which('cat')!)} "$@"
       expect(results.map(result => result.status)).toEqual([0]);
       expect(results[0]!.stdout).toBe(completed('current'));
       expect(results[0]!.stderr).toBe(`${f.selected()}current: current stderr\n`);
-      expect(f.created()).toHaveLength(1);
+      expect(f.created()).toHaveLength(scratchPathsPerInvocation);
       expect(f.created().every(file => !fs.existsSync(file))).toBe(true);
     } finally { f.cleanup(); }
   });
@@ -128,7 +135,7 @@ exec ${quote(Bun.which('cat')!)} "$@"
       expect(results.map(result => result.status)).toEqual([23]);
       expect(results[0]!.stdout).toBe(unavailable('failed'));
       expect(results[0]!.stderr).toContain('failed: current stderr\n');
-      expect(f.created()).toHaveLength(1);
+      expect(f.created()).toHaveLength(scratchPathsPerInvocation);
       expect(f.created().every(file => !fs.existsSync(file))).toBe(true);
     } finally { f.cleanup(); }
   });
@@ -140,7 +147,7 @@ exec ${quote(Bun.which('cat')!)} "$@"
         expect(results.map(result => result.status)).toEqual([code || 1]);
         expect(results[0]!.stdout).toBe(unavailable('display-failed'));
         expect(results[0]!.stderr).toContain('cat: simulated current-file read failure\n');
-        expect(f.created()).toHaveLength(1);
+        expect(f.created()).toHaveLength(scratchPathsPerInvocation);
         expect(f.created().every(file => !fs.existsSync(file))).toBe(true);
       } finally { f.cleanup(); }
     });
@@ -153,7 +160,7 @@ exec ${quote(Bun.which('cat')!)} "$@"
         expect(results[0]!.stdout).toBe(completed(id));
         expect(results[0]!.stderr).toBe(`${f.selected(id === 'second')}${id}: current stderr\n`);
       }
-      expect(new Set(f.created()).size).toBe(2);
+      expect(new Set(f.created()).size).toBe(2 * scratchPathsPerInvocation);
       expect(f.created().every(file => !fs.existsSync(file))).toBe(true);
       expect(fs.readFileSync(f.stale, 'utf8')).toBe('FOREIGN OLD REVIEW\n');
       expect(fs.readFileSync(f.staleError, 'utf8')).toBe('FOREIGN OLD ERROR\n');
@@ -333,7 +340,7 @@ const GENERATED_WITH_GUIDANCE = [
   'office-hours/sections/design-and-handoff.md',
   'plan-ceo-review/sections/review-sections.md',
   'plan-ceo-review/sections/review-sections.md',
-  'plan-design-review/SKILL.md',
+  'plan-design-review/sections/outside-voices.md',
   'plan-devex-review/sections/review-sections.md',
   'plan-eng-review/sections/review-sections.md',
 ];

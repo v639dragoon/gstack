@@ -31,7 +31,6 @@
     "browse/src/terminal-agent-control.ts",
     "browser-skills/hackernews-frontpage/_lib/browse-client.ts",
     "crew/bin/gstack-coauthor-trailers",
-    "crew/lib/restamp-release.ts",
     "ios-qa/daemon/src/devicectl.ts",
     "ios-qa/daemon/src/tunnel-bootstrap.ts",
     "lib/aside-render.ts",

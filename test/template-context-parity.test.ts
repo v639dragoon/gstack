@@ -46,9 +46,9 @@ describe('section TemplateContext parity (skillName pinned to parent)', () => {
     expect(content).toContain('## Step 9.1: Red Team');
   });
 
-  test('tests section rendered TEST_BOOTSTRAP + TEST_FAILURE_TRIAGE', () => {
-    const content = readSection('tests.md');
-    expect(content).toContain('Test Failure Ownership Triage');
+  test('tests section links its conditional failure-triage body', () => {
+    expect(readSection('tests.md')).toContain('sections/test-failure-triage.md');
+    expect(readSection('test-failure-triage.md')).toContain('Test Failure Ownership Triage');
   });
 
   test('changelog section rendered CHANGELOG_WORKFLOW', () => {

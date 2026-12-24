@@ -27,7 +27,7 @@ function rows():any[]{return [
  record(6,5,cwd,'assistant',[{type:'tool_use',id:'dispatch',name:'Agent',input:{prompt:'You are the independent DESIGN reviewer for this phase.\nRead the bound methodology.'}}]),
 ];}
 function read(records:any[],options:{partial?:boolean,name?:string}={}){
- const config=fs.mkdtempSync(path.join(os.tmpdir(),'plan-cwd-'));dirs.push(config);
+ const config=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'plan-cwd-'));dirs.push(config);
  const project=path.join(config,'projects','owned');fs.mkdirSync(project,{recursive:true});
  const journal=path.join(project,(options.name??sid)+'.jsonl');
  const bytes=records.map(r=>JSON.stringify(r)).join('\n')+(options.partial?'':'\n');fs.writeFileSync(journal,bytes);
@@ -55,7 +55,7 @@ test('the directory name is not an allowlist and returning to the original cwd k
  expect(autoplanPhaseCompletions(read(r).transcript,0).map(x=>x.phase)).toEqual([1,2]);
 });
 
-for(const [name,change] of Object.entries({
+for(const [name,change] of Object.entries<(r:any[])=>void>({
  'missing origin':(r:any[])=>r.shift(),
  'foreign origin':(r:any[])=>r[0].cwd='/another/fixture',
  'assistant origin':(r:any[])=>r[0].message.role='assistant',
@@ -109,7 +109,7 @@ test('a changed-cwd failed plan approval remains failed',()=>{
   record(8,7,archive,'user',[{type:'tool_result',tool_use_id:'exit',content:'Not approved.',is_error:true}]));
  const t=read(r).transcript;expect(t.planReadyRequests).toHaveLength(1);expect(t.planReadyRequests![0].failed).toBe(true);expect(t.calls).toEqual([]);
 });
-for(const [name,change] of Object.entries({
+for(const [name,change] of Object.entries<(r:any[])=>void>({
  'foreign file path':(r:any[])=>r[3].toolUseResult={file:{...file,filePath:'/other/methodology.md'}},
  'incorrect content':(r:any[])=>r[3].toolUseResult={file:{...file,content:'Omitted required instructions.'}},
  'error result':(r:any[])=>r[3].message.content[0].is_error=true,
@@ -140,7 +140,7 @@ test('compact boundary can repeat on the same owned append-order ancestry',()=>{
   record(32,31,archive,'assistant',[{type:'text',text:'Phase 2 complete.'}]));
  expect(autoplanPhaseCompletions(read(r).transcript,0).map(x=>x.phase)).toEqual([1,2]);
 });
-for(const [name,change] of Object.entries({
+for(const [name,change] of Object.entries<(r:any[])=>void>({
  'missing owned origin':(r:any[])=>r.shift(),
  'foreign owned origin':(r:any[])=>r[0].cwd='/other/fixture',
  'rootless later reset':(r:any[])=>{r[0].parentUuid=uuid(99);},
@@ -179,7 +179,7 @@ test('compact boundary does not admit a foreign later root or bypass failed meth
 // initial human/attachment prefix. UUID parents establish order; timestamps do
 // not. The complete original public replay and native failure remain retained.
 function readOwned(records:any[],partial=false){
- const config=fs.mkdtempSync(path.join(os.tmpdir(),'owned-causal-'));dirs.push(config);
+ const config=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'owned-causal-'));dirs.push(config);
  const project=path.join(config,'projects','owned');fs.mkdirSync(project,{recursive:true});
  const journal=path.join(project,sid+'.jsonl');
  const bytes=records.map(r=>JSON.stringify(r)).join('\n')+(partial?'':'\n');fs.writeFileSync(journal,bytes);
@@ -213,7 +213,7 @@ test('owned causal compaction follows the authenticated logical parent',()=>{
  const r=compactRows();expect(readOwned([r[4],r[3],r[2],r[0],r[1],...r.slice(5)])).toEqual(readOwned(r));
  expect(readOwned(r).events.some(e=>e.kind==='use'&&e.toolUseId==='read-owned')).toBe(true);
 });
-for(const [name,change] of Object.entries({
+for(const [name,change] of Object.entries<(r:any[])=>void>({
  'missing root':(r:any[])=>r.splice(1,1),
  'foreign root cwd':(r:any[])=>r[1].cwd='/another/fixture',
  'sidechain root':(r:any[])=>r[1].isSidechain=true,
@@ -244,4 +244,51 @@ test('default projection retains its original physical-order and exact-cwd behav
  const r=delayedOriginRows();const got=read(r);
  expect(got.events.map(e=>e.toolUseId)).toEqual(['dispatch']);
  expect(autoplanPhaseCompletions(got.transcript,0)).toEqual([]);
+});
+
+// A session begun with /clear (or any SessionStart hook output) roots its
+// journal at the hook's own notes, then the first user message. Those notes
+// carry no message; they admit the chat only from this cwd, unbroken to a root.
+const hookNote=(n:number,parent:number|null,type:string)=>({...record(n,parent),type:'attachment',message:undefined,
+ attachment:{type,hookName:'SessionStart:clear',hookEvent:'SessionStart'}});
+function hookRows():any[]{const r=rows();r[0].parentUuid=uuid(51);
+ return [hookNote(50,null,'hook_success'),hookNote(51,50,'hook_additional_context'),...r];}
+test('a journal that starts with this cwd\'s SessionStart hook notes is owned like a user-rooted one',()=>{
+ const normal=readOwned(rows()),hooked=readOwned(hookRows());
+ expect(hooked.transcript.status).toBe('ready');expect(hooked).toEqual(normal);
+ const single=hookRows().slice(1);single[0].parentUuid=null;expect(readOwned(single)).toEqual(normal);
+ const r=hookRows();expect(readOwned([r[4],...r.slice(0,4),...r.slice(5)])).toEqual(normal);
+ const d=read(hookRows());expect(d.events.map(e=>e.toolUseId)).toEqual(['read-owned','read-owned','dispatch']);
+ expect(designAudit(d.events)?.passed).toBe(true);
+ expect(autoplanPhaseCompletions(d.transcript,0)).toEqual([{phase:1,ts:Date.parse(time)}]);
+});
+for(const [name,change] of Object.entries<(r:any[])=>void>({
+ 'foreign hook root cwd':(r:any[])=>r[0].cwd='/another/fixture',
+ 'foreign linking hook cwd':(r:any[])=>r[1].cwd='/another/fixture',
+ 'non-SessionStart hook':(r:any[])=>r[1].attachment.hookEvent='UserPromptSubmit',
+ 'non-hook attachment root':(r:any[])=>r[0].attachment.type='environment',
+ 'non-attachment hook root':(r:any[])=>r[0].type='system',
+ 'sidechain hook':(r:any[])=>r[0].isSidechain=true,
+ 'agent hook':(r:any[])=>r[0].agentId='child',
+ 'foreign hook session':(r:any[])=>r[0].sessionId='foreign',
+ 'missing hook link':(r:any[])=>r.splice(1,1),
+ 'rootless hook':(r:any[])=>r[0].parentUuid=uuid(99),
+ 'assistant opener':(r:any[])=>r[2].message.role='assistant',
+ 'foreign opener cwd':(r:any[])=>r[2].cwd='/another/fixture',
+ 'non-hook record between notes and opener':(r:any[])=>{
+  r.splice(2,0,{...record(52,51),type:'system',subtype:'informational',message:undefined});r[3].parentUuid=uuid(52);},
+ 'two hook preambles carrying turns':(r:any[])=>{r.splice(1,0,{...r[0],uuid:uuid(97)});r[2].parentUuid=uuid(97);r.push(record(98,50,cwd,'user'));},
+}))test('hook-rooted admission rejects '+name,()=>{
+ const owned=hookRows();change(owned);const got=readOwned(owned);
+ expect(got.events.some(e=>e.kind==='use'&&e.toolUseId==='read-owned')).toBe(false);
+ expect(got.events.some(e=>e.kind==='message'&&e.text==='Phase 1 complete.')).toBe(false);
+ const plain=hookRows();change(plain);const {events,transcript}=read(plain);
+ expect(events.some(e=>e.toolUseId==='read-owned')).toBe(false);
+ expect(autoplanPhaseCompletions(transcript,0)).toEqual([]);
+});
+for(const [name,change] of Object.entries<(r:any[])=>void>({
+ 'competing user root':(r:any[])=>r.push(record(99,null,cwd,'user')),
+}))test('owned hook-rooted admission rejects '+name,()=>{
+ const r=hookRows();change(r);const got=readOwned(r);
+ expect(got.transcript.status).toBe('error');expect(got.events).toEqual([]);
 });

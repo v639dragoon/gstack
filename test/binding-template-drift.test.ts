@@ -30,7 +30,7 @@ describe('content-binding template drift', () => {
     expect(native).toBeGreaterThan(-1);
     expect(rails).toBeGreaterThan(native);
     expect(text).not.toContain('**If no matches:**');
-    expect(text).toContain('If any eval fails');
+    expect(rendered('ship/sections/eval-suites-run.md')).toContain('If any eval fails');
   });
 
   test('ship historical readiness does not replace the current pre-landing gate', () => {
@@ -39,7 +39,7 @@ describe('content-binding template drift', () => {
   });
 
   test('ship Step 16 carries the evidence check (mechanized IRON LAW)', () => {
-    const ship = rendered('ship/SKILL.md') + '\n' + rendered('ship/sections/preflight.md') + '\n' + rendered('ship/sections/release-prep.md') + '\n' + rendered('ship/sections/verify-and-push.md');
+    const ship = rendered('ship/sections/verify-and-push.md');
     expect(ship).toMatch(/gstack-evidence check --label tests --expect-cmd '[^']+' --label vitest --expect-cmd '[^']+' --max-age 24 --allow-paths CHANGELOG\.md,VERSION,package\.json/);
     expect(ship.replace(/\s+/g, ' ')).toContain("| STALE/MISSING: changed content, command or age, or no proven run | Run `~/.claude/skills/gstack/bin/gstack-evidence run --label <lane> -- '<command>'`, read the result and recheck once");
     expect(ship.replace(/\s+/g, ' ')).toContain("**New, changed or unwaived test failure:** STOP publication. Run Steps 5–15, starting with Step 5's triage, then return to Step 16 stage 1");

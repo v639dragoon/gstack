@@ -147,9 +147,10 @@ describe('Principle 12: A Failed Evaluation Is an Engineering Lead', () => {
       expect(text, label).toContain('explicit user hold');
     }
 
+    // The triage steps are a trigger-read section of their own; the banned wording may return in neither file.
     for (const [label, text] of [
-      ['ship tests claude', read('ship/sections/tests.md')],
-      ['ship tests codex', readCodex('.agents/skills/gstack-ship/sections/tests.md')],
+      ['ship tests claude', read('ship/sections/tests.md') + read('ship/sections/test-failure-triage.md')],
+      ['ship tests codex', readCodex('.agents/skills/gstack-ship/sections/tests.md') + readCodex('.agents/skills/gstack-ship/sections/test-failure-triage.md')],
     ] as const) {
       expect(text, label).toContain('### Step T2: Handle in-branch failures');
       expect(text, label).toContain('### Step T3: Handle pre-existing failures');

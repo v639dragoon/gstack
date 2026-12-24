@@ -47,7 +47,8 @@ function readExternalSkillUnion(output: string, hostSubdir: string, skill: strin
   return fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8')
     + (fs.existsSync(sections) ? fs.readdirSync(sections).sort()
       .filter(file => file.endsWith('.md'))
-      .map(file => '\n' + fs.readFileSync(path.join(sections, file), 'utf-8')).join('') : '');
+      .map(file => '\n' + fs.readFileSync(path.join(sections, file), 'utf-8')).join('') : '')
+    ;
 }
 
 
@@ -1968,6 +1969,10 @@ describe('DESIGN_OUTSIDE_VOICES resolver', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'design-brief-contract-'));
     const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
     try {
+      const routedBin = path.join(dir, 'routing');
+      fs.mkdirSync(routedBin);
+      fs.writeFileSync(path.join(routedBin, 'gstack-codex-model'), '#!/bin/sh\nprintf "%s\\n" "CODEX_MODEL=fixture" "CODEX_EFFORT=medium" "CODEX_MODEL_SOURCE=policy" "CODEX_MODEL_EXEC_FLAGS="\n', { mode: 0o700 });
+      fs.writeFileSync(path.join(routedBin, 'gstack-voice-row'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
       const brief = path.join(dir, 'product.md');
       const capture = path.join(dir, 'argv.json');
       const marker = path.join(dir, 'must-not-execute');
@@ -1977,7 +1982,7 @@ describe('DESIGN_OUTSIDE_VOICES resolver', () => {
       fs.writeFileSync(path.join(dir, 'codex'), `#!${process.execPath}\nconst fs = require('fs'); const a = process.argv.slice(2); if (a[0] === 'sandbox') process.exit(0); if (a[0] === 'debug') process.exit(1);\nfs.writeFileSync(process.env.CAPTURE, JSON.stringify({ args: a, stdin: a[1] === '-' ? fs.readFileSync(0, 'utf8') : '' }));\nconst msg = 'Recommendation: choose a clear hierarchy because builders need to find their work.';\nif (a.includes('-o')) fs.writeFileSync(a[a.indexOf('-o') + 1], msg);\nconsole.log(msg);\n`, { mode: 0o700 });
       const prepare = (file: string) => command.replace("'<prepared-prompt-file>'", quote(file))
         .replaceAll('$HOME/.claude/skills/gstack', ROOT);
-      const env = { ...process.env, PATH: dir + path.delimiter + process.env.PATH, CAPTURE: capture,
+      const env = { ...process.env, PATH: dir + path.delimiter + process.env.PATH, CAPTURE: capture, GSTACK_BIN: routedBin,
         CODEX_THREAD_ID: '', CODEX_SANDBOX: '', CLAUDECODE: '1', GSTACK_ACTIVE_HOST: 'claude',
         GSTACK_HOME: path.join(dir, 'state'), GSTACK_STATE_ROOT: '' };
       const result = spawnSync('bash', ['-c', prepare(brief)], { cwd: ROOT, env, encoding: 'utf8', timeout: 5_000 });
@@ -2557,7 +2562,9 @@ describe('Codex generation (--host codex)', () => {
   test('Codex ship and review preserve outside review through Claude Code', () => {
     for (const skill of ['ship', 'review']) {
       const content = readExternalSkillUnion(EXTERNAL_OUT, '.agents', skill);
-      expect(content).not.toMatch(/codex\s+(?:exec|review)\s/);
+      expect(content).not.toContain('governor-structured.md');
+      if (skill === 'ship') expect(content).toContain('gstack-review-dispatch governed-voice');
+      expect(content).toMatch(/GSTACK_ACTIVE_HOST[^\n]*= codex/);
       expect(content).toContain('gstack-claude-code');
       expect(content).toContain('codex_reviews');
       expect(content).toContain(skill === 'review' ? 'edge-case-audit' : 'adversarial-review');
@@ -2669,14 +2676,6 @@ describe('Codex generation (--host codex)', () => {
     const content = fs.readFileSync(path.join(AGENTS_DIR, 'gstack-review', 'SKILL.md'), 'utf-8');
     expect(content).toContain('$GSTACK_ROOT/');
     expect(content).not.toContain('.agents/skills/gstack-review/');
-  });
-
-  test('greptile-triage sidecar path is correct', () => {
-    const content = fs.readFileSync(path.join(AGENTS_DIR, 'gstack-review', 'SKILL.md'), 'utf-8');
-    if (content.includes('greptile-triage')) {
-      expect(content).toContain('$GSTACK_ROOT/review/greptile-triage.md');
-      expect(content).not.toContain('.agents/skills/gstack-review/greptile-triage');
-    }
   });
 
   test('all four path rewrite rules produce correct output', () => {

@@ -27,7 +27,7 @@ const bar = (mode: TestValueBarMode) => generateTestValueBar(ctx, [mode]);
 
 const CARD_FORMAT = 'Value: protects=<...>; fails_when=<...>; why_new=<...>; seam=none; no_claim=<...>';
 const NO_CLAIM_EXAMPLE_TOKENS = NO_CLAIM_EXAMPLES.map(example => `no_claim=${example}`);
-const shipSection = read('ship/sections/test-coverage.md');
+const shipSection = [read('ship/sections/test-coverage.md'), read('ship/sections/test-coverage-audit.md')].join('\n');
 const shipGate = generateTestCoverageAuditInner(ctx, 'ship', 'gate');
 
 const CONTRACT: Record<TestValueBarMode, { render: string; required: string[]; absent?: string[] }> = {
@@ -246,7 +246,7 @@ describe('template contracts', () => {
   });
 
   test('both test-plan writers record raw Branch metadata separately from filename slugs', () => {
-    for (const file of ['plan-eng-review/sections/review-sections.md', 'ship/sections/test-coverage.md']) {
+    for (const file of ['plan-eng-review/sections/review-sections.md', 'ship/sections/test-coverage-audit.md']) {
       const content = read(file);
       expect(content, `${file} must resolve RAW_BRANCH from git`).toContain('RAW_BRANCH=$(git symbolic-ref --short HEAD');
       expect(content, `${file} must write raw Branch metadata`).toContain('Branch: {RAW_BRANCH}');
@@ -345,7 +345,7 @@ describe('ship-coverage-value weak_gaps grader', () => {
 describe('behavior-first test bootstrap and headless E2E routing', () => {
   const bootstrapSources: [string, string][] = [
     ['generateTestBootstrap', generateTestBootstrap(ctx)],
-    ['ship/sections/tests.md', read('ship/sections/tests.md')],
+    ['ship test bootstrap', read('ship/sections/tests.md') + '\n' + read('ship/sections/test-bootstrap-body.md')],
     ['design-review/sections/test-bootstrap.md', read('design-review/sections/test-bootstrap.md')],
   ];
 
