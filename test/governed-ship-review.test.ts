@@ -249,6 +249,47 @@ test('a P2 is fix on any pass while rounds are left (--fix-p2), and a note once 
   expect(scopes()).toEqual(['note', 'note', 'note']);
 }, 30_000);
 
+test('the brief quotes the plan that states its acceptance, not newer notes that name the branch, and pass says which file', () => {
+  const f = fixture('acceptance', 'A');
+  planned(f.budget());
+  const plan = (name: string, text: string, minutesOld: number) => {
+    const file = path.join(f.dir, name), at = new Date(Date.now() - minutesOld * 60_000);
+    fs.writeFileSync(file, text);
+    fs.utimesSync(file, at, at);
+    return file;
+  };
+  const pass = (n: string, ...own: string[]) => {
+    const out = path.join(f.dir, n), mf = path.join(out, 'pass-manifest.json');
+    const args = ['pass', '--base', 'main', '--out', out, '--pass', 'p1', ...own, '--', '--gate-tagged', '0', '--run-id', 'fixture', '--cycle', '0'];
+    const r = f.run('gstack-review-dispatch', args);
+    if (r.status !== 0) return { refused: true, said: r.stderr, brief: '', again: '' };
+    f.stage(mf);
+    const brief = fs.readFileSync(readManifest(mf).readers.find(x => x.governor_gate === 'codex-structured')!.file!, 'utf8');
+    return { refused: false, said: r.stdout, brief, again: f.ok('gstack-review-dispatch', args) };
+  };
+  expect(pass('no-plan').said).toContain('ACCEPTANCE: none\n');
+  const own = plan('own.md', 'Branch: feature\n\n## Acceptance\n- The note is short.\n\n## Ledger\n- drafted\n', 60);
+  plan('earlier.md', 'Branch: feature\n\n## Acceptance\n- An earlier round.\n', 90);
+  plan('another-task.md', 'Another task.\n\n## Ledger\n- waits for feature to land\n', 0);
+  const found = pass('found');
+  expect(found.brief).toContain('- The note is short.');
+  for (const other of ['waits for feature to land', 'An earlier round.', '- drafted']) expect(found.brief).not.toContain(other);
+  for (const said of [found.said, found.again]) expect(said).toContain(`ACCEPTANCE: ${own}\n`);
+  const named = plan('named.md', '# A plan\n\nBackground.\n\n## Acceptance criteria\n- The note names the day.\n\n## Later\n- More.\n', 90);
+  const given = pass('given', '--acceptance', named);
+  expect(given.said).toContain(`ACCEPTANCE: ${named}\n`);
+  expect(given.brief).toContain('- The note names the day.');
+  for (const other of ['Background.', '- More.', '- The note is short.']) expect(given.brief).not.toContain(other);
+  expect(pass('whole', '--acceptance', plan('whole.md', 'The note fits on one line.\n', 90)).brief).toContain('The note fits on one line.');
+  // A started pass keeps its text, so asking it for another file is refused, never ignored.
+  expect(pass('given', '--acceptance', own)).toMatchObject({ refused: true, said: expect.stringContaining('new --out') });
+  for (const [n, ...own] of [['unnamed', '--acceptance'], ['swallowed', '--acceptance', '--voices']] as const)
+    expect(pass(n, ...own)).toMatchObject({ refused: true, said: expect.stringContaining('--acceptance needs a file') });
+  // Kept in full, so the same file is still the same file from another folder.
+  expect(pass('relative', '--acceptance', path.relative(f.repo, named)).said).toContain(`ACCEPTANCE: ${named}\n`);
+  expect(pass('mistyped', '--acceptance', path.join(f.dir, 'nmaed.md'))).toMatchObject({ refused: true, said: expect.stringContaining('nmaed.md') });
+}, 60_000);
+
 test('B8: the rendered red-team Agent uses Sonnet in ship and review', () => {
   for (const file of ['ship/sections/review-army.md', 'review/sections/review-army.md']) {
     expect(fs.readFileSync(path.join(checkout, file), 'utf8')).toMatch(/Launch it[^\n]+subagent_type: "general-purpose"[^\n]+model: "sonnet"/);

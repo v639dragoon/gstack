@@ -9,7 +9,7 @@ import { resolveStateRoot } from './state-root';
 export interface GovernorMetadata {
   tier: string; run_id: string; cycle: number; routed_effort: string; specialist_reasons: string[]; bug_class: string[];
 }
-export interface GovernorContext { metadata: GovernorMetadata; plan: any; text: string; ci: string }
+export interface GovernorContext { metadata: GovernorMetadata; plan: any; text: string; ci: string; /** The file the acceptance text came from. */ acceptance_file: string | null }
 
 export function governorProject(root: string, binDir: string, env = process.env): { project: string; stateBranch: string } {
   const value = (name: string) => {
@@ -39,9 +39,11 @@ export function loadGovernorContext(repo: string, binDir: string, id: string, cy
   const git = (args: string[]) => spawnSync('git', args, { cwd: repo, encoding: 'utf8', timeout: 15_000 });
   const sha = git(['rev-parse', 'HEAD']).stdout.trim();
   const branch = git(['branch', '--show-current']).stdout.trim();
+const ACCEPTANCE = /^## Acceptance(?: criteria)?\s*$/i;
+const states = (text: string) => text.split('\n').some((x) => ACCEPTANCE.test(x));
 const extract = (text: string) => {
   const lines = text.split('\n');
-  let start = lines.findIndex((x) => /^## Acceptance(?: criteria)?\s*$/i.test(x));
+  let start = lines.findIndex((x) => ACCEPTANCE.test(x));
   if (start < 0) start = lines.findIndex((x) => /^## Ledger\s*$/i.test(x));
   if (start < 0) return 'none recorded';
   let end = start + 1;
@@ -53,20 +55,23 @@ const extract = (text: string) => {
       .trim() || 'none recorded'
   );
 };
-let acceptance = 'none recorded';
+let acceptance = 'none recorded', acceptance_file: string | null = null;
 if (acceptanceFile) {
-  try {
-    acceptance = fs.readFileSync(acceptanceFile, 'utf8').trim() || 'none recorded';
-  } catch {}
+  const text = fs.readFileSync(acceptanceFile, 'utf8');
+  acceptance = (states(text) ? extract(text) : text.trim()) || 'none recorded';
+  acceptance_file = acceptanceFile;
 } else {
   try {
-    const candidates = fs
-      .readdirSync(process.env.GSTACK_PLANS_DIR || path.join(process.env.HOME || '', '.claude/plans'))
+    const dir = process.env.GSTACK_PLANS_DIR || path.join(process.env.HOME || '', '.claude/plans');
+    // Another task's notes can name this branch too, so a plan that states its acceptance comes before newer notes.
+    const [first] = fs
+      .readdirSync(dir)
       .filter((x) => x.endsWith('.md'))
-      .map((x) => path.join(process.env.GSTACK_PLANS_DIR || path.join(process.env.HOME || '', '.claude/plans'), x))
-      .filter((p) => fs.readFileSync(p, 'utf8').includes(branch))
-      .sort((x, y) => fs.statSync(y).mtimeMs - fs.statSync(x).mtimeMs);
-    if (candidates[0]) acceptance = extract(fs.readFileSync(candidates[0], 'utf8'));
+      .map((x) => path.join(dir, x))
+      .map((file) => ({ file, text: fs.readFileSync(file, 'utf8'), at: fs.statSync(file).mtimeMs }))
+      .filter((p) => p.text.includes(branch))
+      .sort((x, y) => Number(states(y.text)) - Number(states(x.text)) || y.at - x.at);
+    if (first) [acceptance, acceptance_file] = [extract(first.text), first.file];
   } catch {}
 }
 const globToRe = (g: string) =>
@@ -199,7 +204,7 @@ const settled = [...findings.values()].filter((r) => resolved.has(r.fingerprint)
     '## Unresolved blocking findings', unresolved.map(r => `- [${r.severity}] ${r.fingerprint} (${r.gate}): ${r.summary}`).join('\n') || 'none',
     '## Resolved findings', settled.join('\n') || 'none',
     'Resolved findings are settled: do not report one again unless the current diff shows its fix is wrong or incomplete, or its recorded reason no longer holds; then cite its fingerprint and say which. When a defect is one instance of a pattern, name the pattern and list every other instance in the diff inside the same finding (a codex line appends "also at: path:line, path:line"; a JSON finding adds "instances":["path:line"]), so one fix round clears the whole class.'].join('\n\n');
-  return { metadata, plan: selected, text, ci };
+  return { metadata, plan: selected, text, ci, acceptance_file };
 }
 
 /** Strict governor review is rendered by upstream's brief carrier and accounted in its ledger. */

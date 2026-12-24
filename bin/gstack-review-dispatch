@@ -616,6 +616,8 @@ function pass(): number {
   const explicitLedger = flag('--ledger');
   if (own.includes('--ledger') && !explicitLedger?.trim()) { process.stderr.write('gstack-review-dispatch pass: --ledger needs a file inside --out\n'); return EXIT.usage; }
   if (explicitLedger) assertPassLedgerDir(out, explicitLedger);
+  const named = flag('--acceptance'), acceptance = named && path.resolve(named);
+  if (own.includes('--acceptance') && (!named?.trim() || named.startsWith('--'))) { process.stderr.write('gstack-review-dispatch pass: --acceptance needs a file\n'); return EXIT.usage; }
   const file = manifestPath(out);
   const planArgs = args.includes('--') ? args.slice(args.indexOf('--') + 1) : [];
   if (fs.existsSync(file)) {
@@ -629,6 +631,7 @@ function pass(): number {
     if (normalizePassId(m.pass) !== id) throw new BriefError(`${file} belongs to pass ${m.pass}, not ${id}`);
     assertPassLedgerDir(out, m.ledger);
     if (explicitLedger && canonicalPath(explicitLedger) !== canonicalPath(m.ledger)) throw new BriefError(`${file} uses ledger ${m.ledger}, not ${explicitLedger}`);
+    if (acceptance && canonicalPath(acceptance) !== canonicalPath(m.governor?.acceptance_file ?? '')) throw new BriefError(`${file} quotes ${m.governor?.acceptance_file ?? 'no acceptance file'}, not ${acceptance}; plan the pass again in a new --out`);
     if (m.voices_only && !own.includes('--voices')) throw new BriefError(`${file} holds only Step 11's voices (pass --voices); a reviewer pass needs its own --out`);
     if (m.next === 'targeted' && own.includes('--voices')) { process.stderr.write('gstack-review-dispatch pass: NEXT: targeted cannot run with --voices; rerun pass without --voices\n'); return EXIT.usage; }
     if (own.includes('--audit-only') && m.next !== 'audit') throw new BriefError(`${file} is a ${m.next} pass, not an audit-only pass; drop --audit-only`);
@@ -771,7 +774,7 @@ function pass(): number {
   const voiceBase = !p.governor && sd?.native_voice_base && sd.native_voice_base !== diffBase ? sd.native_voice_base : undefined;
   const outsideVoiceBase = !p.governor && sd?.outside_voice_base && sd.outside_voice_base !== diffBase ? sd.outside_voice_base : undefined;
   const m = buildManifest({ pass: id, out, ledger: passLedger, base, diffBase, root, checklistRoot: flag('--checklist-root') ?? ROOT,
-    ...(p.governor ? { governor: loadGovernorContext(root, path.join(ROOT, 'bin'), p.governor.run_id, p.governor.cycle) } : {}),
+    ...(p.governor ? { governor: loadGovernorContext(root, path.join(ROOT, 'bin'), p.governor.run_id, p.governor.cycle, acceptance) } : {}),
     dispatches: step === 'fix-check' ? p.dispatches : p.dispatches.filter(d => d.role !== 'fix-check'), next: step, planLines, learnings: readFile(flag('--learnings-file'), 'learnings') ?? null, extras,
     targetedClasses: p.targeted?.classes, mergeBase, baseSha, rangeBase: flag('--diff-base') || baseMerged ? undefined : rangeBase,
     voiceBase,
@@ -813,6 +816,7 @@ function pass(): number {
       { cwd: root, encoding: 'utf8', timeout: 30_000 });
     if (registration.status !== 0) throw new BriefError(`cannot register planned red team: ${registration.stdout} ${registration.stderr}`);
   }
+  if (m.governor) m.plan_lines.push(`ACCEPTANCE: ${m.governor.acceptance_file ?? 'none'}`);
   if (p.citation) fs.mkdirSync(m.out, { mode: 0o700 });
   fs.mkdirSync(m.out, { recursive: true, mode: 0o700 });
   settleExcerpts(m);
