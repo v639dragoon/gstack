@@ -156,11 +156,14 @@ esac
     return { readers, scopes, budget };
   };
 
-  /** Steps 12 to 16: the release note and a doc edit are committed after the review, which then carries to the new tree. */
-  const release = (carry: 'before finish' | 'after finish') => {
+  const entry = (text: string) => put(`changelog.d/${BRANCH}.md`, `---\nbump: micro\n---\n${text}\n`);
+  const commitEntry = (text: string) => { entry(text); git('add', '.'); git('commit', '-qm', 'changelog'); };
+
+  /** Steps 12 to 16: a release note or doc edit committed after the review, which then carries to the new tree; nothing to carry when the note was in the review. */
+  const release = (carry: 'before finish' | 'after finish' | 'nothing to carry', text = 'The size check is right.') => {
     const reviewed = ok('wtree').trim(), base = git('merge-base', 'origin/main', 'HEAD'), post = path.join(run, 'a1-post.json'), cycle = ['--cycle', String(s.cycle)];
     expect(ok('ship-release', 'version', '--base', 'main', '--bump', 'micro')).toContain('VERSION: skipped (post-merge');
-    put(`changelog.d/${BRANCH}.md`, '---\nbump: micro\n---\nThe size check is right.\n');
+    if (carry !== 'nothing to carry') entry(text);
     if (s.docRelease) {
       ok('review-budget', 'dispatch', RUN, 'doc-release', ...cycle);
       put('docs/guide.md', 'Sizes start at 1.\n');
@@ -172,9 +175,11 @@ esac
       s.docs = path.join(run, 'docs-audit.json');
       fs.writeFileSync(s.docs, JSON.stringify({ status: 'updated', scope: 'docs' }));
     }
-    const rerun = ok('review-budget', 'rerun-check', RUN, ...cycle);
-    expect(rerun).toMatch(/^FULL_RERUN=false$/m);
-    expect(rerun).toMatch(/^DOC_ONLY=true$/m);
+    if (carry !== 'nothing to carry') {
+      const rerun = ok('review-budget', 'rerun-check', RUN, ...cycle);
+      expect(rerun).toMatch(/^FULL_RERUN=false$/m);
+      expect(rerun).toMatch(/^DOC_ONLY=true$/m);
+    }
     const carryReview = () => {
       ok('review-budget', 'carry-forward', RUN, ...cycle);
       ok('review-log', '--carry-forward', RUN);
@@ -206,7 +211,7 @@ esac
     const converged = call('review-budget', 'converged', RUN);
     return { step: converged.status === 0 ? 'landable' : `converged: ${converged.out.trim().split('\n').at(-1)}`, err: '', loop: json(f('loop.json')) };
   };
-  return { git, ok, next, pass, release, receipt };
+  return { git, ok, next, pass, commitEntry, release, receipt };
 }
 
 const GOOD = { 'mid-risk/utility.ts': 'export const size = 1;\nexport const name = 1;\n' };
@@ -234,6 +239,21 @@ describe.skipIf(process.platform === 'win32')('a governed ship reaches a receipt
     const r = f.receipt();
     expect(r.step, r.err).toBe('landable');
     expect(r.loop).toMatchObject({ passes: 1, rounds: 1, blocking_found: 0 });
+  }, 240_000);
+
+  test('a changelog entry that makes a claim goes in before the review; added later, it needs another read', () => {
+    const text = 'The report now loads in 1.5 seconds.';
+    const late = ship('A');
+    expect(late.pass().budget.CHANGELOG_ENTRY).toBe('missing');
+    late.release('after finish', text);
+    const refused = late.receipt();
+    expect([refused.step, refused.err]).toEqual(['summary', expect.stringContaining('REVIEW_TREE_MISMATCH')]);
+    const early = ship('A');
+    early.commitEntry(text);
+    expect(early.pass().budget.CHANGELOG_ENTRY).toBe('committed');
+    early.release('nothing to carry');
+    const r = early.receipt();
+    expect(r.step, r.err).toBe('landable');
   }, 240_000);
 
   test('tier D: the red team reads before and after the fix, beside Codex', () => {

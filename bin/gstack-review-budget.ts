@@ -3,6 +3,7 @@ import * as path from 'path';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from '../lib/spawn-sync';
 import { wtreeFingerprint } from '../lib/script-invocation';
+import { postMergeVersionMode } from '../lib/version-mode';
 import { policyFlags, FLAG_NAMES, surfaceFlags, readPolicy, readGovernedPolicy, globs, DEFAULT_ENV_SURFACES, DEFAULT_TEST_GLOBS, auditReusable, gitRead, nonCodeReviewDelta, riskyReviewSince } from '../lib/review-policy';
 
 const argv = process.argv.slice(2);
@@ -19,6 +20,14 @@ const has = (n: string) => argv.includes(n);
 const fail = (m: string, code = 1) => {
   console.error(`gstack-review-budget: ${m}`);
   process.exit(code);
+};
+/** Under post-merge versions, whether HEAD holds this branch's changelog entry: the review and the receipt bind the committed tree. */
+const changelogEntry = (mergeBase?: string | null): string => {
+  if (!mergeBase || !postMergeVersionMode(repoRoot)) return '';
+  try {
+    const added = gitRead(repoRoot, ['diff', '--no-renames', '--name-only', '--diff-filter=A', mergeBase, 'HEAD', '--', 'changelog.d/']).split('\n');
+    return added.some((f) => f && f !== 'changelog.d/README.md') ? 'committed' : 'missing';
+  } catch { return ''; }
 };
 const planPath = (id: string) => path.join(budgetDir, `${id}.json`);
 const ledgerPath = (id: string) => path.join(budgetDir, `${id}.ledger.jsonl`);
@@ -484,6 +493,7 @@ if (command === 'plan') {
       ['COVERAGE_AUDIT', plan.coverageAudit],
       ['PLAN_COMPLETION', plan.planCompletion],
       ['DOC_RELEASE', plan.docRelease],
+      ['CHANGELOG_ENTRY', changelogEntry(m.merge_base)],
       ['CODEX_DOC_VOICE', plan.codexDocVoice],
       ['PASSES', passes.filter((x) => x.planned).map((x) => `${x.gate}@${x.model}:${x.effort}`).join(',')],
       ['REPAIR_CYCLES_MAX', cycles],

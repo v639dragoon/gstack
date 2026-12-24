@@ -30,6 +30,15 @@ test('a P2 is fixed while P2_FIX=true and every leftover reaches the PR body', (
   expect(section.indexOf('P2_NOTE')).toBeLessThan(section.indexOf('MAX_ADVISORIES (5) other'));
 });
 
+test('the changelog entry is committed before the lanes and the review, and the brief names its acceptance file', () => {
+  const governor = read('governor');
+  for (const words of ['At `CHANGELOG_ENTRY=missing`', 'before Step 5 choose the bump level (Step 12, item 2)', 'write the entry (Step 13)',
+    'any TODOS entry already due (Step 14), commit them', 'keep that level, change only what is wrong and add only what was approved since', '`--acceptance <file>`, before `--`', 'Read its `ACCEPTANCE:` line before\nany reader starts'])
+    expect(governor).toContain(words);
+  for (const words of ['(its `README.md` is the mode marker, never a fragment)', 'If one exists, rewrite it in place on every rerun (once a review has read it, only what is wrong)'])
+    expect(read('changelog')).toContain(words);
+});
+
 test('ship carries docs skip, exact test-lane backstop and completion through acceptance', () => {
   for (const section of ['documentation', 'verify-and-push', 'pr-body']) expect(read(section)).toContain('Documentation: skipped (tier A/B, no doc-impact)');
   for (const section of ['tests', 'verify-and-push', 'pr-body']) {

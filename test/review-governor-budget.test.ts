@@ -295,6 +295,35 @@ describe('review budgets', () => {
     expect(next).toContain('CARRIED_REPAIR_CYCLES=1\n');
     expect(next).toContain('P2_FIX=false\n');
   });
+  test('CHANGELOG_ENTRY tells a post-merge repository whether HEAD holds this branch\'s entry', () => {
+    const { d, s } = setup();
+    const git = (...a: string[]) => { const r = spawnSync('git', a, { cwd: d, encoding: 'utf8', timeout: 30_000 }); expect(r.status, r.stderr).toBe(0); return r.stdout.trim(); };
+    const said = (id: string) => {
+      const p = manifest(d, 'A', id), m = JSON.parse(readFileSync(p, 'utf8'));
+      writeFileSync(p, JSON.stringify({ ...m, merge_base: git('rev-parse', 'main') }));
+      return /^CHANGELOG_ENTRY=(.*)$/m.exec(run(d, s, ['plan', p]).stdout)?.[1];
+    };
+    const stage = (file: string, text: string) => { mkdirSync(join(d, 'changelog.d'), { recursive: true }); writeFileSync(join(d, 'changelog.d', file), text); git('add', 'changelog.d'); };
+    const commit = (file: string, text = 'text\n') => { stage(file, text); git('commit', '-qm', file); };
+    git('checkout', '-qb', 'plain');
+    expect(said('in-branch-versions')).toBe('');
+    commit('README.md');
+    expect(said('only-the-marker')).toBe('missing');
+    git('checkout', '-q', 'main');
+    commit('README.md');
+    commit('old.md', 'The report opens faster.\nIt keeps your place.\n');
+    git('checkout', '-qb', 'feature');
+    commit('old.md', 'reworded\n');
+    expect(said('none')).toBe('missing');
+    stage('feature.md', 'draft\n');
+    expect(said('not-committed')).toBe('missing');
+    commit('feature.md');
+    expect(said('committed')).toBe('committed');
+    git('checkout', '-qb', 'replaces-an-entry', 'main');
+    git('rm', '-q', 'changelog.d/old.md');
+    commit('new.md', 'The report opens faster.\nIt keeps your filter.\n');
+    expect(said('much-like-the-one-it-replaces')).toBe('committed');
+  });
   test('a governed policy with no round limit always has a round left for a P2', () => {
     const { d, s } = setup({ version: 1, routing: {} });
     const out = run(d, s, ['plan', manifest(d, 'B', 'nolimit')]).stdout;

@@ -366,7 +366,7 @@ export function generateSetupCommand(ctx: TemplateContext): string {
 export function generateChangelogWorkflow(ctx: TemplateContext): string {
   return `## Step 13: CHANGELOG (auto-generate)
 
-**Post-merge:** Write or refresh exactly one fragment, \`changelog.d/<slug>.md\`, and leave CHANGELOG.md unchanged. Derive \`<slug>\` from the current branch by replacing each \`/\` with \`-\` and dropping every character outside \`[A-Za-z0-9._-]\`. Before choosing a path, find this branch's added fragment with \`git diff --name-only --diff-filter=A <base>...HEAD -- changelog.d/\`. If one exists, rewrite it in place on every rerun; if more than one exists, stop and reconcile to one. Otherwise use the slug path. Save the exact relative path as \`FRAGMENT_PATH\` for later gates. Use the diff and commit checklist in steps 2-4 and the voice rules in step 5. Write exactly:
+**Post-merge:** Write or refresh exactly one fragment, \`changelog.d/<slug>.md\`, and leave CHANGELOG.md unchanged. Derive \`<slug>\` from the current branch by replacing each \`/\` with \`-\` and dropping every character outside \`[A-Za-z0-9._-]\`. Before choosing a path, find this branch's added fragment with \`git diff --name-only --diff-filter=A <base>...HEAD -- changelog.d/\` (its \`README.md\` is the mode marker, never a fragment). If one exists, rewrite it in place on every rerun (once a review has read it, only what is wrong); if more than one exists, stop and reconcile to one. Otherwise use the slug path. Save the exact relative path as \`FRAGMENT_PATH\` for later gates. Use the diff and commit checklist in steps 2-4 and the voice rules in step 5. Write exactly:
 
    \`\`\`markdown
    ---

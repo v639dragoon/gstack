@@ -10,6 +10,11 @@ Every review pass also takes `--acceptance <file>`, before `--`, when this work 
 any reader starts: that file is what Codex is told this change must do. If it is another task's, or `none` by mistake, run the pass again in a new `--out` with the flag.
 After a review fix, run `rerun-check "$RUN_ID" --cycle "$CYCLE"` against the prior reviewed candidate, then increment CYCLE and plan the new one. Stop when the plan refuses an exhausted repair budget.
 
+**The changelog entry comes before the review.** At `CHANGELOG_ENTRY=missing`, HEAD does not hold this branch's entry: before Step 5 choose the bump level (Step 12, item 2),
+write the entry (Step 13) and any TODOS entry already due (Step 14), commit them, then refresh the manifest and plan. The lanes, the review and the receipt bind one
+committed tree: an entry added later that makes a claim (a measured number, money, sign-in, keys, sessions) needs another read. At Steps 12 to 14
+keep that level, change only what is wrong and add only what was approved since.
+
 **Audits.** Before each planned coverage, plan-completion or documentation audit use
 `gstack-review-budget dispatch "$RUN_ID" <coverage-audit|plan-completion|doc-release> --cycle "$CYCLE"`.
 Bind external plan inputs with `--inputs-hash <hash>`. `AUDIT_REUSE=true` plus `DISPATCH=blocked reason=reused`
