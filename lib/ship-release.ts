@@ -39,11 +39,12 @@ import { PREPUSH_CHECK_IDS } from './pregate/index';
 import { checkBranch, loadPlainTitlePolicy, type PlainFinding } from './plain-title';
 import { buildRunCheck } from './pregate/run-check';
 import { parseGitHost, readHostFlag } from './git-host';
+import { readPolicy, riskyReviewPaths } from './review-policy';
 import { gitPath } from './git-path';
 import { receiptReviewAtHead } from './ship-receipt-depth';
 import { BIN_DIR } from './script-invocation';
 import { isWtreeCachePath } from './wtree-cache';
-import { bin, binAsync, carryLane, carryNoneLines, evidenceExempt, firstLine, flagReader, fragmentPath, git, laneLine, lanes, mappedLanes, openReadyReviewNumber, openReviewBody, pregateStepTimeoutArgs, pregateTimeLimit, recordCiTimeout, releasePaths, Report, runLanes, sh, shipPolicy, short, stampedFiles, STEP_TIMEOUT_USAGE, stepBudget, stepTimeoutValid } from './ship-bin-common';
+import { bin, binAsync, carryLane, carryNoneLines, evidenceExempt, firstLine, flagReader, fragmentPath, git, laneLine, lanes, mappedLanes, openReadyReviewNumber, openReviewBody, postMergeMode, pregateStepTimeoutArgs, pregateTimeLimit, recordCiTimeout, releasePaths, Report, runLanes, sh, shipPolicy, short, stampedFiles, STEP_TIMEOUT_USAGE, stepBudget, stepTimeoutValid } from './ship-bin-common';
 
 export const RELEASE_HELP = `gstack-ship-release — /ship Steps 12 and 15-17 (ship/SKILL.md)
 
@@ -99,6 +100,12 @@ export function version(argv: readonly string[], cwd: string): Report {
   const r = new Report();
   const policy = shipPolicy(cwd, base);
   const fragment = fragmentPath(policy, cwd);
+  if (postMergeMode(cwd)) {
+    const level = flag('--bump');
+    if (!LEVELS.includes(level as Bump)) return r.stop('BUMP_LEVEL needed (post-merge): choose micro|patch|minor|major from Step 12 item 2, including its MINOR/MAJOR questions; rerun with --bump');
+    return r.add(`VERSION: skipped (post-merge; BUMP_LEVEL=${level}; VERSION, CHANGELOG.md and manifest versions stay untouched)`)
+      .next(`Step 13: write or refresh ${fragment} with exactly one frontmatter key, bump: ${level}; save FRAGMENT_PATH; no version/date heading; leave VERSION, CHANGELOG.md and manifest versions untouched`);
+  }
   if (policy?.queue_mode === 'stamp-at-merge' || fragment) return r.add(`VERSION: skipped (policy: ${fragment ? 'changelog_fragments' : 'queue_mode stamp-at-merge'} replaces Step 12 items 1-4; the merge stamps it)`).next(fragment ? `Step 13: write the entry as ${fragment} (entry text only, no heading), never an [Unreleased] section` : 'Step 13: write the CHANGELOG entry under ## [Unreleased]');
   let c = classify(cwd, base);
   if (c.error) return r.stop(`a configured version file is missing, empty, unreadable or malformed: ${c.error}; fix it or its pin, then rerun (never substitute 0.0.0.0)`);
@@ -347,6 +354,16 @@ function route(cwd: string, base: string, reviewed: string, reviewedBase: Review
     const metadata = isMetadata(p);
     by[verdict === 'same' || verdict === 'context' ? 'base' : metadata ? 'metadata' : sides && isTestCode(p, opts.testCode) ? 'tests' : classifyPath(p, cwd) === 'docs' && !matchesAny(opts.bookkeeping, p) ? 'docs' : verdict === 'spliced' ? 'context' : 'behavior'].push(p);
   }
+  const reviewPolicy = readPolicy(cwd);
+  const protectedEdits: string[] = [];
+  // Keep protected edits out of the routes that can carry the previous review.
+  for (const kind of ['behavior', 'docs', 'tests', 'context'] as const) {
+    by[kind] = by[kind].filter(p => {
+      if (riskyReviewPaths([p], reviewPolicy).length === 0) return true;
+      protectedEdits.push(p);
+      return false;
+    });
+  }
   const shippedTests = by.tests.filter(p => onlyShipped.has(p));
   const gated = new Set([...(gateEditedPaths(cwd, reviewed, now, by.tests.filter(p => !onlyShipped.has(p) && !baseSide.has(p))) ?? by.tests), ...(gateEditedPaths(cwd, sides?.currentBase ?? reviewed, now, shippedTests) ?? shippedTests)]);
   by.behavior.push(...by.tests.filter(p => gated.has(p)));
@@ -368,6 +385,8 @@ function route(cwd: string, base: string, reviewed: string, reviewedBase: Review
   printRulings(cwd, r, notes);
   const edits = notes.filter(n => n.finding.startsWith('edit:'));
   const { ruled, refused: refusedEdits } = ruledEdits(cwd, [...by.behavior, ...by.docs], now, edits);
+  // A protected edit is read again whatever was ruled; a ruling that no longer matches it still says why.
+  refusedEdits.push(...ruledEdits(cwd, protectedEdits, now, edits).refused);
   by.behavior = by.behavior.filter(p => !ruled.has(p));
   by.ruled = [...ruled.keys()].sort();
   const uid = uidSidecars(cwd, { sides, candidates: parent ? [] : by.behavior, excluded: opts.excluded });
@@ -375,6 +394,7 @@ function route(cwd: string, base: string, reviewed: string, reviewedBase: Review
   by.behavior = by.behavior.filter(p => !by.sidecar.includes(p));
   by.excluded = reviewerExcluded(cwd, base, now, parent ? [] : by.behavior, opts);
   by.behavior = by.behavior.filter(p => !by.excluded.includes(p));
+  by.behavior.push(...protectedEdits);
   r.add(`ROUTE: reviewed=${reviewed.slice(0, 12)} current=${now.slice(0, 12)} behavior=${by.behavior.length} docs=${by.docs.length} metadata=${by.metadata.length} tests=${by.tests.length} base=${sides ? by.base.length : 'unknown'} context=${by.context.length}${by.bounded.length ? ` bounded=${by.bounded.length}` : ''}${by.mechanical.length ? ` mechanical=${by.mechanical.length}` : ''}${by.sidecar.length ? ` sidecar=${by.sidecar.length}` : ''}${by.excluded.length ? ` excluded=${by.excluded.length}` : ''}`);
   for (const [p, n] of ruled) r.add(ruledEditLine(p, n));
   for (const x of refusedEdits) r.add(`RULED_EDIT_REFUSED: ${x}`);
