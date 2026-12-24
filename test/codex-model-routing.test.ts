@@ -364,6 +364,52 @@ describe('gstack-codex-model resolve', () => {
     expect(parseQuoted(resolve(env, nested, ['--effort', 'medium']).stdout).CODEX_MODEL).toBe('gpt-5.6-sol');
   });
 
+  test('a linked worktree takes the trust of its main checkout, as Codex does; a folder that only points there does not', () => {
+    const { env, cwd } = resolverEnv();
+    const { realpathSync } = require('fs');
+    const identity = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' };
+    const git = (at: string, ...args: string[]) =>
+      expect(spawnSync('git', args, { cwd: at, env: { ...env, ...identity }, timeout: 30_000 }).status).toBe(0);
+    const ownModel = 'model = "gpt-6-astra"\n';
+    const parent = join(cwd, '..', 'checkouts'), linked = join(parent, 'linked');
+    git(cwd, 'init', '-b', 'main');
+    mkdirSync(join(cwd, '.codex'));
+    writeFileSync(join(cwd, '.codex/config.toml'), ownModel);
+    git(cwd, 'add', '-A');
+    git(cwd, 'commit', '-m', 'seed');
+    git(cwd, 'worktree', 'add', '-b', 'side', linked);
+    const trust = (dir: string, level: string) => `[projects.${JSON.stringify(realpathSync(dir))}]\ntrust_level = "${level}"\n`;
+    const chosenIn = (dir: string, ...entries: string[]) => {
+      writeFileSync(join(env.CODEX_HOME!, 'config.toml'), `model = "gpt-5.6-sol"\n${entries.join('')}`);
+      return parseQuoted(resolve(env, dir, ['--effort', 'medium']).stdout).CODEX_MODEL;
+    };
+    expect(chosenIn(linked, trust(cwd, 'trusted'))).toBe('gpt-6-astra');
+    expect(chosenIn(linked, trust(cwd, 'untrusted'))).toBe('gpt-5.6-sol');
+    expect(chosenIn(linked, trust(cwd, 'trusted'), trust(linked, 'untrusted'))).toBe('gpt-5.6-sol');
+    expect(chosenIn(linked)).toBe('gpt-5.6-sol');
+    // An entry that sets no trust level decides nothing, so the main checkout's still counts.
+    expect(chosenIn(linked, trust(cwd, 'trusted'), `[projects.${JSON.stringify(realpathSync(linked))}]\n`)).toBe('gpt-6-astra');
+
+    // Its .git names the trusted project's worktree entry, which belongs to the other folder.
+    const lookalike = join(parent, 'lookalike');
+    mkdirSync(join(lookalike, '.codex'), { recursive: true });
+    writeFileSync(join(lookalike, '.git'), readFileSync(join(linked, '.git')));
+    writeFileSync(join(lookalike, '.codex/config.toml'), ownModel);
+    expect(chosenIn(lookalike, trust(cwd, 'trusted'))).toBe('gpt-5.6-sol');
+
+    // A bare repository has no main checkout, and Codex does not read the folder it sits in,
+    const bare = join(parent, 'bare.git'), fromBare = join(parent, 'from-bare');
+    git(cwd, 'clone', '-q', '--bare', cwd, bare);
+    git(bare, 'worktree', 'add', '-b', 'bare-side', fromBare);
+    expect(chosenIn(fromBare, trust(parent, 'trusted'))).toBe('gpt-5.6-sol');
+    // unless it is named .git: then Codex 0.177 trusts its worktrees with that folder, so the lookup must too.
+    const box = join(parent, 'box'), inBox = join(box, 'side');
+    mkdirSync(box);
+    git(cwd, 'clone', '-q', '--bare', cwd, join(box, '.git'));
+    git(join(box, '.git'), 'worktree', 'add', '-b', 'box-side', inBox);
+    expect(chosenIn(inBox, trust(box, 'trusted'))).toBe('gpt-6-astra');
+  });
+
   test('missing configured default and missing auth stop without any access round trip', () => {
     const { env, cwd, log } = resolverEnv();
     writeFileSync(join(env.CODEX_HOME!, 'config.toml'), '[unrelated]\nmodel = "gpt-6-astra"\n');

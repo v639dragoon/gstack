@@ -104,9 +104,21 @@ default_model_name() {
     const rawRoot = process.argv[1], root = fs.realpathSync(rawRoot), cwd = fs.realpathSync(process.cwd());
     const user = read(path.join(process.argv[2], "config.toml"));
     let model = user.model;
-    const projects = Object.entries(user.projects ?? {}).filter(([p]) => {
-      try { return fs.realpathSync(p) === root; } catch { return false; }
+    const entriesFor = dir => Object.entries(user.projects ?? {}).filter(([p, v]) => {
+      try { return v?.trust_level !== undefined && fs.realpathSync(p) === dir; } catch { return false; }
     });
+    // Like Codex, a linked worktree without an entry of its own takes the trust
+    // of its main checkout, once <main>/.git/worktrees/<name> names it back.
+    const mainCheckout = () => {
+      try {
+        const link = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(path.join(root, ".git"), "utf8"));
+        const admin = fs.realpathSync(path.resolve(root, link[1].trim())), main = path.resolve(admin, "../../..");
+        const named = path.resolve(admin, fs.readFileSync(path.join(admin, "gitdir"), "utf8").trim());
+        return path.dirname(admin) === path.join(main, ".git/worktrees") && fs.realpathSync(path.dirname(named)) === root ? main : root;
+      } catch { return root; }
+    };
+    let projects = entriesFor(root);
+    if (!projects.length) projects = entriesFor(mainCheckout());
     if (projects.some(([,v]) => v?.trust_level === "trusted")) {
       const dirs = [root];
       const rel = path.relative(root, cwd);
