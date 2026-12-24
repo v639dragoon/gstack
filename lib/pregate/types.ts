@@ -76,6 +76,10 @@ export interface PregateContext {
   guardReuseBlocked?: boolean;
   /** Live loader called inside guardsCheck right before reuse lookup so concurrent writes during earlier stage-1 checks are visible. */
   loadGuardReuseFiles?: () => { prior: PregateFile[]; veto: PregateFile[]; blocked: boolean };
+  /** Previous validated record from this run's output path, loaded before any check runs. */
+  prior?: PregateFile | null;
+  /** --no-prior-reuse disables local per-file reuse. */
+  priorReuse?: boolean;
   /** `--remote`: run the declared remote gate now, under this spend cap. */
   remote: { spendCapUsd: number } | null;
   env: NodeJS.ProcessEnv;

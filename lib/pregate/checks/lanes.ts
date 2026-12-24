@@ -40,14 +40,17 @@ import { docsOnlyLane } from '../docs-only-lane';
 import { selectLanes, type Selection } from '../lane-selection';
 import { playwrightSpec } from '../playwright-spec';
 import { launchRuntime } from '../runtime';
+import { matchPriorRunners } from '../prior-reuse';
 import { cargoModel, type CargoModel } from '../rust';
 import { hasCountedFailure, parseSummary, sumFailedCounts, type RunnerSummary } from '../summary';
 import { adapterFor, PIPEFAIL, readFailureExcerpt, readRange, STALL_IDLE, supervise, type Counter, type Supervised } from '../supervise';
 import { ranFiles, runChanged, runReceiptFields, verifyFromRun, type RunProfile } from '../../run-evidence';
 import { WINDOWS_BASH_ARG_MAX } from '../../script-invocation';
-import { matchesAny } from '../../ship-policy';
 import { testFileArgs } from '../../test-paths';
 import type { CheckDef, CheckResult, PregateContext, RemoteObligation } from '../types';
+import { runLaneJobs } from './lane-jobs';
+import { priorForPlan } from './lane-prior';
+import { playwrightFileArgs, selectPlaywrightConfigs, shellQuote } from './playwright-config';
 
 /** The runner a `.py`-only selection gets; it needs the pytest module importable by python3 (`pytestMissing`). */
 const PYTEST = 'python3 -m pytest {files}';
@@ -61,19 +64,19 @@ export function detectRunner(ctx: Pick<PregateContext, 'config' | 'repoRoot'>, f
   const unmanaged = isUnmanagedJsPackage(pkg);
   const jsts = files.every(f => /\.[cm]?[jt]sx?$/.test(f));
   const vitestFiles = files.every(f => /\.(?:[cm]?[jt]sx?|gjs|gts)$/.test(f));
-  if (jsts && !unmanaged && (has('bunfig.toml') || has('bun.lock') || has('bun.lockb'))) return 'bun test {files}';
+  if (jsts && !unmanaged && (has('bunfig.toml') || has('bun.lock') || has('bun.lockb'))) return ctx.config.detected_runners?.bun ?? 'bun test {files}';
   if (files.length && files.every(f => /\.[cm]?js$/.test(f) && importsNodeTest(readRepoFile(ctx.repoRoot, f) ?? ''))) return 'node --test {files}';
-  if (vitestFiles && deps.vitest) return 'npx vitest run {files}';
-  if (jsts && deps.jest) return 'npx jest {files}';
+  if (vitestFiles && deps.vitest) return ctx.config.detected_runners?.vitest ?? 'npx vitest run {files}';
+  if (jsts && deps.jest) return ctx.config.detected_runners?.jest ?? 'npx jest {files}';
   if (files.every(f => /\.py$/.test(f)) && files.length) return PYTEST;
   if (unmanaged) return null;
   if (files.every(f => /\.[cm]?js$/.test(f)) && files.length) return 'node --test {files}';
-  if (files.every(f => /\.[cm]?[jt]sx?$/.test(f)) && files.length && Bun.which('bun')) return 'bun test {files}';
+  if (files.every(f => /\.[cm]?[jt]sx?$/.test(f)) && files.length && Bun.which('bun')) return ctx.config.detected_runners?.bun ?? 'bun test {files}';
   return null;
 }
 
 /** One runner invocation: `files` relative to `cwd` (repo-relative, `''` for the root). */
-export interface RunGroup { runner: string; cwd: string; files: string[] }
+export interface RunGroup { runner: string; cwd: string; files: string[]; overlap?: true }
 
 /** The nearest directory at or above `file` holding `marker`, repo-relative; null when none does. `seen` memoises per directory (one map per marker). */
 function nearestRoot(repoRoot: string, file: string, marker: string, seen: Map<string, string | null>): string | null {
@@ -229,7 +232,7 @@ export function importsNodeTest(text: string): boolean {
 const PLAYWRIGHT_NO_BROWSERS = /^.*(?:Executable doesn't exist at|download new browsers).*$/m;
 
 /** The run plan: the groups that can run, the files no runner claims, tools missing from PATH, `.dart` files with no pubspec.yaml above, and the files a declared runner cannot run (not run, not counted as covered). */
-export interface RunPlan { groups: RunGroup[]; unclaimed: string[]; missing: string[]; noPubspec: string[]; dropped?: string[] }
+export interface RunPlan { groups: RunGroup[]; unclaimed: string[]; missing: string[]; noPubspec: string[]; dropped?: string[]; collectionDetails?: string[] }
 
 /** The files a declared runner's test tool runs, by extension: JS/TS for `bun test`, `node --test`, `deno test`, vitest, jest, mocha, ava and playwright; `.py` for pytest. A tool counts as a whole command word (`./node_modules/.bin/jest` does, `tests/node/run.sh` does not). Null for any other command (a dispatcher such as `node scripts/run-tests.js` may run any language), or one naming both kinds: it takes every file. */
 function declaredRunnerFiles(runner: string): RegExp | null {
@@ -341,13 +344,16 @@ export function planRuns(ctx: PregateContext, files: readonly string[]): RunPlan
     if (onPath(bin, ctx.env)) groups.push({ runner: `${PM_EXEC[pm]} playwright test --reporter=list {files}`, cwd: root, files: list });
     else { missing.add(bin); unclaimed.push(...list.map(f => (root ? `${root}/${f}` : f))); }
   }
+  for (const g of groups) {
+    if (g.cwd === '' && ctx.config.overlap_runners?.some(k => ctx.config.detected_runners?.[k] === g.runner)) g.overlap = true;
+  }
   return { groups, unclaimed: [...unclaimed, ...noPubspec], missing: [...missing].sort(), noPubspec };
 }
 
 /** Why `plan` leaves files unrun: their count, the missing SDKs, `.dart` files outside any package, and the fix. */
 function planGap(ctx: PregateContext, plan: RunPlan, total: number): Pick<CheckResult, 'code' | 'detail' | 'fix' | 'cause' | 'environment'> {
   const { unclaimed, missing, noPubspec } = plan;
-  const detail = `no test runner detected for ${unclaimed.length} of ${total} selected file(s): ${unclaimed.slice(0, 8).join(' ')}${unclaimed.length > 8 ? ' …' : ''}${missing.length ? `; not on PATH: ${missing.join(', ')}` : ''}${noPubspec.length ? `; no pubspec.yaml above ${noPubspec.length} .dart file(s)` : ''}`;
+  const detail = `no test runner detected for ${unclaimed.length} of ${total} selected file(s): ${unclaimed.slice(0, 8).join(' ')}${unclaimed.length > 8 ? ' …' : ''}${missing.length ? `; not on PATH: ${missing.join(', ')}` : ''}${noPubspec.length ? `; no pubspec.yaml above ${noPubspec.length} .dart file(s)` : ''}${plan.collectionDetails?.length ? `; ${plan.collectionDetails.join('; ')}` : ''}`;
   // A tool missing from PATH is this machine's gap, not the diff's; no runner declared or no pubspec is the repo's.
   if (missing.length) return { code: 'PREGATE_ENVIRONMENT', cause: 'environment', environment: launchCause('missing-binary', `not on PATH: ${missing.join(', ')}`), detail, fix: `install ${missing.join(' and ')}${fvmPinnedFor(ctx.repoRoot, unclaimed) ? ' (or fvm, which this repo pins)' : ''} on this machine and rerun, or run the lane remotely; the diff is not at fault` };
   const fix = noPubspec.length ? `commit the Dart package's pubspec.yaml, or declare \`runner\` (with {files}) in ${ctx.configFile}`
@@ -357,9 +363,10 @@ function planGap(ctx: PregateContext, plan: RunPlan, total: number): Pick<CheckR
 
 export { parseSummary, type RunnerSummary };
 
-interface LocalRun { exit: number | null; outcome: Supervised['outcome']; signal: string | null; observedStart: boolean; executed: number | null; skipped: number | null; failed: number | null; emptyZero?: boolean; zeroCommand?: string; skippedParts?: Array<{ files: string[]; skipped: number }>; tail: string[]; start: number; end: number; runner: string; command: string; files: string[]; lastFile: string | null; ms: number; error?: string; noBrowsers?: string }
+const quote = shellQuote;
 
-const quote = (f: string) => `'${f.replace(/'/g, `'\\''`)}'`;
+interface LocalRun { log: string; header: number; segmentEnd: number; exit: number | null; outcome: Supervised['outcome']; signal: string | null; observedStart: boolean; executed: number | null; skipped: number | null; failed: number | null; emptyZero?: boolean; zeroCommand?: string; skippedParts?: Array<{ files: string[]; skipped: number }>; tail: string[]; start: number; end: number; runner: string; command: string; files: string[]; lastFile: string | null; ms: number; error?: string; noBrowsers?: string }
+
 
 /**
  * Bytes of quoted file arguments one runner process may take (unlimited without a {files} placeholder: `cargo test -p`).
@@ -387,7 +394,7 @@ export function argChunks(args: readonly string[], budget: number): string[][] {
 
 async function runOnce(ctx: PregateContext, env: NodeJS.ProcessEnv, g: RunGroup, files: string[], log: string, counter: Counter): Promise<LocalRun> {
   // playwright test reads each file argument as a case-insensitive regex: escape it and anchor it to a path segment, so `a[1].spec.ts` runs that file, not `a1.spec.ts`.
-  const args = /(?<![\w-])playwright\s+test(?![\w-])/.test(g.runner) ? files.map(f => `(?:^|/)${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) : testFileArgs(g.runner, files);
+  const args = /(?<![\w-])playwright\s+test(?![\w-])/.test(g.runner) ? playwrightFileArgs(files) : testFileArgs(g.runner, files);
   const runEnv = { ...env, CI: env.CI ?? '1' };
   // A file list over the argument limits (#4424: E2BIG on Linux) runs as chunks in sequence under the group's one deadline, read back as one run:
   // the first unfinished, else the first non-zero chunk decides; counts add up; a chunk that did not finish ends the group, as a killed runner would.
@@ -399,6 +406,7 @@ async function runOnce(ctx: PregateContext, env: NodeJS.ProcessEnv, g: RunGroup,
     const joined = chunk.map(quote).join(' ');
     const run = g.runner.replace('{files}', () => joined);
     const shown = g.cwd ? part.map(f => `${g.cwd}/${f}`) : part;
+    const header = fs.existsSync(log) ? fs.statSync(log).size : 0;
     const r = await supervise({ command: run, cwd: path.join(ctx.repoRoot, g.cwd), env: runEnv, log, deadline, stallMs: ctx.stallTimeoutMs, label: `lanes (${shown.length === 1 ? shown[0] : `${shown.length} files`})`, files: part, adapter: adapterFor(g.runner), counter, progress: ctx.progress });
     const output = readRange(log, r.start, r.end);
     const summary = parseSummary(output, g.runner);
@@ -406,7 +414,7 @@ async function runOnce(ctx: PregateContext, env: NodeJS.ProcessEnv, g: RunGroup,
     const cmd = g.cwd ? `(cd ${quote(g.cwd)} && ${run})` : run;
     const emptyZero = summary.executed === 0 && (summary.skipped ?? 0) === 0;
     const skippedParts = summary.executed === 0 && (summary.skipped ?? 0) > 0 ? [{ files: shown, skipped: summary.skipped! }] : undefined;
-    parts.push({ ...(noBrowsers ? { noBrowsers } : {}), exit: r.exit, outcome: r.outcome, signal: r.signal, observedStart: r.observedStart, ...summary, ...(emptyZero ? { emptyZero: true, zeroCommand: cmd } : {}), ...(skippedParts ? { skippedParts } : {}), tail: readFailureExcerpt(log, r.start, r.end, 25), start: r.start, end: r.end, runner: g.runner, command: cmd, files: shown, lastFile: r.lastFile && g.cwd ? `${g.cwd}/${r.lastFile}` : r.lastFile, ms: r.ms, ...(r.error ? { error: r.error } : {}) });
+    parts.push({ log, header, segmentEnd: r.end, ...(noBrowsers ? { noBrowsers } : {}), exit: r.exit, outcome: r.outcome, signal: r.signal, observedStart: r.observedStart, ...summary, ...(emptyZero ? { emptyZero: true, zeroCommand: cmd } : {}), ...(skippedParts ? { skippedParts } : {}), tail: readFailureExcerpt(log, r.start, r.end, 25), start: r.start, end: r.end, runner: g.runner, command: cmd, files: shown, lastFile: r.lastFile && g.cwd ? `${g.cwd}/${r.lastFile}` : r.lastFile, ms: r.ms, ...(r.error ? { error: r.error } : {}) });
     if (r.exit === null) break;
   }
   if (parts.length === 1) return parts[0]!;
@@ -416,7 +424,7 @@ async function runOnce(ctx: PregateContext, env: NodeJS.ProcessEnv, g: RunGroup,
   const sumExecuted = () => (parts.some(p => p.executed === null) ? null : parts.reduce((n, p) => n + (p.executed as number), 0));
   const skipped = parts.some(p => p.skipped !== null) ? parts.reduce((n, p) => n + (p.skipped ?? 0), 0) : null;
   const skippedParts = parts.flatMap(p => p.skippedParts ?? []);
-  return { ...(parts.every(p => p.noBrowsers) ? { noBrowsers: parts[0]!.noBrowsers } : {}), exit: bad.exit, outcome: bad.outcome, signal: bad.signal, observedStart: parts.some(p => p.observedStart), executed: !failedPart && emptyZeroPart ? 0 : sumExecuted(), skipped, failed: sumFailedCounts(parts), ...(!failedPart && emptyZeroPart ? { emptyZero: true, zeroCommand: emptyZeroPart.zeroCommand ?? emptyZeroPart.command } : {}), ...(skippedParts.length ? { skippedParts } : {}), tail: bad.tail, start: bad.start, end: bad.end, runner: g.runner, command: parts.map(p => p.command).join(' && '), files: parts.flatMap(p => p.files), lastFile: bad.lastFile, ms: parts.reduce((n, p) => n + p.ms, 0), ...(bad.error ? { error: bad.error } : {}) };
+  return { log, header: parts[0]!.header, segmentEnd: parts.at(-1)!.segmentEnd, ...(parts.every(p => p.noBrowsers) ? { noBrowsers: parts[0]!.noBrowsers } : {}), exit: bad.exit, outcome: bad.outcome, signal: bad.signal, observedStart: parts.some(p => p.observedStart), executed: !failedPart && emptyZeroPart ? 0 : sumExecuted(), skipped, failed: sumFailedCounts(parts), ...(!failedPart && emptyZeroPart ? { emptyZero: true, zeroCommand: emptyZeroPart.zeroCommand ?? emptyZeroPart.command } : {}), ...(skippedParts.length ? { skippedParts } : {}), tail: bad.tail, start: bad.start, end: bad.end, runner: g.runner, command: parts.map(p => p.command).join(' && '), files: parts.flatMap(p => p.files), lastFile: bad.lastFile, ms: parts.reduce((n, p) => n + p.ms, 0), ...(bad.error ? { error: bad.error } : {}) };
 }
 
 /**
@@ -435,17 +443,8 @@ async function runLocal(ctx: PregateContext, env: NodeJS.ProcessEnv, groups: Run
   const log = path.join(dir, 'lanes.log');
   fs.writeFileSync(log, '', { mode: 0o600 });
   const counter: Counter = { done: 0, total: groups.reduce((n, g) => n + g.files.length, 0) };
-  const runs: LocalRun[] = [];
-  const groupRuns: LocalRun[][] = [];
-  let serialCount = 0;
-  for (const g of groups) {
-    const serial = g.files.filter(f => matchesAny(ctx.config.serial_patterns, g.cwd ? `${g.cwd}/${f}` : f));
-    const unit = g.files.filter(f => !serial.includes(f));
-    serialCount += serial.length;
-    const gRuns: LocalRun[] = [];
-    for (const files of [...(unit.length ? [unit] : []), ...serial.map(f => [f])]) { const r = await runOnce(ctx, env, g, files, log, counter); runs.push(r); gRuns.push(r); }
-    groupRuns.push(gRuns);
-  }
+  const { runs, groupRuns, overlapLines, serialCount } = await runLaneJobs(groups, ctx.config.serial_patterns, log, env,
+    (group, files, target, jobEnv) => runOnce(ctx, jobEnv, group, files, target, counter));
   const bad = runs.find(r => r.exit === null) ?? runs.find(r => r.exit !== 0) ?? runs.find(hasCountedFailure);
   const sumExecuted = (list: LocalRun[]) => (list.some(r => r.executed === null) ? null : list.reduce((n, r) => n + (r.executed as number), 0));
   const emptyZero = runs.find(r => r.emptyZero);
@@ -454,7 +453,7 @@ async function runLocal(ctx: PregateContext, env: NodeJS.ProcessEnv, groups: Run
   const skipped = runs.some(r => r.skipped !== null) ? runs.reduce((n, r) => n + (r.skipped ?? 0), 0) : null;
   const skippedParts = runs.flatMap(r => r.skippedParts ?? []);
   const chosen = bad ?? zero ?? runs[runs.length - 1]!;
-  return { runs, bad, exit: bad ? bad.exit : 0, executed: !bad && zero ? 0 : sumExecuted(runs), skipped, skippedParts, zero: zero?.zeroCommand ?? zero?.command, zeroSkipped: zeroGroup ? zeroGroup.reduce((n, r) => n + (r.skipped ?? 0), 0) : 0, failed: sumFailedCounts(runs), log, range: { start: chosen.start, end: chosen.end }, tail: chosen.tail, command: runs.map(r => r.command).join(' && '), serial: serialCount };
+  return { runs, overlapLines, bad, exit: bad ? bad.exit : 0, executed: !bad && zero ? 0 : sumExecuted(runs), skipped, skippedParts, zero: zero?.zeroCommand ?? zero?.command, zeroSkipped: zeroGroup ? zeroGroup.reduce((n, r) => n + (r.skipped ?? 0), 0) : 0, failed: sumFailedCounts(runs), log, range: { start: chosen.start, end: chosen.end }, tail: chosen.tail, command: runs.map(r => r.command).join(' && '), serial: serialCount };
 }
 
 /** Why the local lane did not finish: a stall, a runner process past --timeout or a launch failure, with the last file started. */
@@ -636,23 +635,31 @@ async function runSelected(ctx: PregateContext, sel: Selection, base: CheckResul
   const tierNote = tier ? `; ${tier} test file(s) in declared test trees not run here (CI tier: ${tierNames})` : '';
   if (sel.localTests.length === 0) return { ...base, status: sel.remote.length ? 'requires-remote' : 'pass', detail: `no local lane; ${sel.remote.length} requires-remote obligation(s)${tierNote}` };
   // Runnable groups run even when other files are unclaimed: a real failure is reported as one, and an all-green run is still incomplete.
-  const plan = planRuns(ctx, sel.localTests);
-  const gap = plan.unclaimed.length ? planGap(ctx, plan, sel.localTests.length) : null;
+  let plan = planRuns(ctx, sel.localTests);
+  let gap = plan.unclaimed.length ? planGap(ctx, plan, sel.localTests.length) : null;
   const unsupported = plan.dropped?.length ? [...new Set(plan.dropped)].sort() : undefined;
   const withUnsupported = unsupported ? { unsupported } : {};
   const dropped = unsupported ? `${unsupported.length} selected file(s) the declared runner cannot run (not run, not counted as covered): ${unsupported.join(' ')}` : '';
   if (!plan.groups.length && dropped) return { ...base, ...withUnsupported, unsupportedOnly: true, status: sel.remote.length ? 'requires-remote' : 'pass', lines: [...lines, `not run: ${dropped}`], detail: `no selected file is one the declared runner can run; ${dropped}${tierNote}` };
   if (!plan.groups.length) return { ...base, status: 'incomplete', ...gap, ...(gap?.environment ? { lines: [...lines, environmentLine(gap.environment)] } : {}) };
-  const { groups } = plan;
-  const total = groups.reduce((n, g) => n + g.files.length, 0);
   const runtime = launchRuntime(ctx.repoRoot, ctx.env);
   if (runtime.refusal) return { ...base, ...withUnsupported, ...runtime.refusal, cause: 'environment', environment: launchCause('runtime', runtime.refusal.detail), lines: [`runtime: ${runtime.label}`, environmentLine(launchCause('runtime', runtime.refusal.detail))] };
+  plan = await selectPlaywrightConfigs(ctx, runtime.env, plan);
+  gap = plan.unclaimed.length ? planGap(ctx, plan, sel.localTests.length) : null;
+  if (!plan.groups.length) return { ...base, ...withUnsupported, status: 'incomplete', ...gap, ...(gap?.environment ? { lines: [...lines, environmentLine(gap.environment)] } : {}) };
+  const decision = priorForPlan(ctx, sel, runtime.label);
+  const reuse = matchPriorRunners(ctx.prior, decision, plan.groups, sel.localTests.length, !!gap);
+  ctx.progress(reuse.line);
+  const reusedBase: CheckResult = { ...base, ...withUnsupported, lines: [...lines, reuse.line], ...(decision.ok && reuse.reused.length ? { from_prior: { tree: ctx.prior!.tree, files: reuse.reused, delta: decision.delta } } : {}) };
+  const { groups } = reuse;
+  if (!groups.length && !gap) return { ...reusedBase, inputs: { ...inputs, runtime: runtime.label }, status: sel.remote.length ? 'requires-remote' : 'pass', detail: `${reuse.reused.length} local test file(s) reused from prior tree ${ctx.prior!.tree.slice(0, 12)}; no runner needed`, passed_by_runner: reuse.passedByRunner };
+  const total = groups.reduce((n, g) => n + g.files.length, 0);
   const r = await runLocal(ctx, runtime.env, groups);
   const countedFailure = hasCountedFailure(r);
   const adapters = [...new Set(groups.map(g => adapterFor(g.runner)).filter(Boolean))];
   const skipNotes = r.executed !== 0 ? r.skippedParts.map(p => `skipped-only run (${p.skipped} skipped, 0 executed): ${p.files.slice(0, 8).join(' ')}${p.files.length > 8 ? ' …' : ''}`) : [];
-  const runLines = [...lines, ...(dropped ? [`not run: ${dropped}`] : []), ...skipNotes, `runtime: ${runtime.label}`, `progress: ${adapters.join(', ') || 'none (no progress adapter for this runner; serial files and heartbeats only)'}`, `ran: ${r.command.length > 200 ? `${r.command.slice(0, 200)}…` : r.command}`, `log: ${r.log}`, ...r.tail.map(l => `  ${l}`)];
-  const withRun: CheckResult = { ...base, ...withUnsupported, log: r.log, ...(r.exit !== 0 || countedFailure || r.executed === 0 ? { logRange: r.range } : {}), lines: runLines, inputs: { ...inputs, command: sha256(r.command), runtime: runtime.label } };
+  const runLines = [...lines, reuse.line, ...r.overlapLines, ...(dropped ? [`not run: ${dropped}`] : []), ...skipNotes, `runtime: ${runtime.label}`, `progress: ${adapters.join(', ') || 'none (no progress adapter for this runner; serial files and heartbeats only)'}`, `ran: ${r.command.length > 200 ? `${r.command.slice(0, 200)}…` : r.command}`, `log: ${r.log}`, ...r.tail.map(l => `  ${l}`)];
+  const withRun: CheckResult = { ...reusedBase, ...withUnsupported, log: r.log, ...(r.exit !== 0 || countedFailure || r.executed === 0 ? { logRange: r.range } : {}), lines: runLines, inputs: { ...inputs, command: sha256(r.command), runtime: runtime.label } };
   if (r.exit === null) {
     const why = unfinished(ctx, r, total);
     return why.environment ? environmentResult(withRun, why.environment, why.detail!) : { ...withRun, status: 'incomplete', ...why };
@@ -677,7 +684,13 @@ async function runSelected(ctx: PregateContext, sel: Selection, base: CheckResul
   if (r.executed === 0) return { ...withRun, status: 'fail', cause: 'diff', code: 'PREGATE_LANE_FAILED', detail: `ZERO-RUN: the runner reported 0 tests${r.zero ? ` in ${r.zero}` : ''} (${total} selected file(s)${r.zeroSkipped ? `; ${r.zeroSkipped} skipped, 0 executed` : ''})`, fix: 'a bad selector, a missing file or a skipped describe; exit 0 is not a pass' };
   const detail = `${r.executed ?? 'count unavailable'} tests ran in ${total} file(s)${r.serial ? ` (${r.serial} serial)` : ''}, exit 0${r.skipped ? `; ${r.skipped} skipped` : ''}${dropped ? `; ${dropped}` : ''}${sel.remote.length ? `; ${sel.remote.length} requires-remote obligation(s)` : ''}${tierNote}`;
   if (gap) return { ...withRun, status: 'incomplete', ...gap, detail: `${detail}; ${gap.detail}`, ...(gap.environment ? { lines: [...runLines, environmentLine(gap.environment)] } : {}) };
-  return { ...withRun, status: sel.remote.length ? 'requires-remote' : 'pass', detail };
+  const skippedFiles = new Set(r.skippedParts.flatMap(part => part.files));
+  const passedByRunner: Record<string, string[]> = {};
+  for (const [runner, files] of Object.entries(reuse.passedByRunner)) {
+    const passed = files.filter(file => !skippedFiles.has(file));
+    if (passed.length) passedByRunner[runner] = passed;
+  }
+  return { ...withRun, status: sel.remote.length ? 'requires-remote' : 'pass', detail, passed_by_runner: passedByRunner };
 }
 
 /**

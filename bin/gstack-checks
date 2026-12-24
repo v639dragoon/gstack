@@ -88,6 +88,9 @@ async function main(argv: string[]): Promise<number> {
   const trusted = isTrusted(root, l.set);
   const NONE = 'CHECKS: none (no gstack:verify: line, Health Stack section, manifest check, pregate policy or test file); nothing to run\n';
   if (nothingToRun(l) && (verb === 'run' || verb === 'detect')) { process.stdout.write(NONE); return verb === 'run' ? 3 : 0; }
+  const overrides = Object.entries(l.ctx.config.detected_runners ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  const runnerDetails = overrides.map(([tool, command]) => `; ${tool} via ${command}`).join('')
+    + (l.ctx.config.overlap_runners?.length ? `; overlap_runners: ${l.ctx.config.overlap_runners.join(', ')}` : '');
   if (verb === 'detect') {
     for (const c of l.checks) process.stdout.write(`CHECK ${c.name} ${c.command}${c.body ? ` (runs: ${c.body})` : ''}  (${c.source})\n`);
     if (!l.checks.length) process.stdout.write('CHECKS: tests only (no gstack:verify: line, Health Stack section or manifest check)\n');
@@ -99,7 +102,7 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(`TESTS local fallback against ${l.ctx.baseRef} (policy ${l.ctx.configLabel}; runner ${runnerLabel})\n`);
     } else {
       const selection = Object.values(l.ctx.config.selection ?? {});
-      process.stdout.write(`TESTS pregate selection against ${l.ctx.baseRef} (policy ${l.ctx.configLabel}; runner ${l.ctx.config.runner ?? 'detected per file'}${selection.length ? `; selection commands: ${selection.join(' | ')}` : ''})\n`);
+      process.stdout.write(`TESTS pregate selection against ${l.ctx.baseRef} (policy ${l.ctx.configLabel}; runner ${l.ctx.config.runner ?? 'detected per file'}${runnerDetails}${selection.length ? `; selection commands: ${selection.join(' | ')}` : ''})\n`);
     }
     process.stdout.write(`TRUST ${trusted ? 'trusted' : 'untrusted (run gstack-checks trust after the user agrees, or pass --allow-repo-commands)'}\n`);
     return 0;
@@ -120,7 +123,7 @@ async function main(argv: string[]): Promise<number> {
     const tr = l.localFallback?.testRunner;
     process.stderr.write(tr
       ? `  tests: ${formatLocalRunner(tr)} (${tr.source})\n`
-      : `  tests: ${l.ctx.config.runner ?? 'the runner pregate detects'} on the files pregate selects${Object.keys(l.ctx.config.selection ?? {}).length ? ' (and its selection manifest commands)' : ''}\n`);
+      : `  tests: ${l.ctx.config.runner ?? 'the runner pregate detects'}${runnerDetails} on the files pregate selects${Object.keys(l.ctx.config.selection ?? {}).length ? ' (and its selection manifest commands)' : ''}\n`);
     if (l.localFallback?.extraRunners.length) {
       process.stderr.write(`  tests (per-file): ${l.localFallback.extraRunners.join(' | ')}\n`);
     }

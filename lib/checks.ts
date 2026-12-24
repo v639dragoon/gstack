@@ -270,7 +270,7 @@ export function healthDimensions(root: string, env: NodeJS.ProcessEnv = process.
 }
 
 /** Every command a run could execute, read without executing any: the checks, the pregate runner and each selection manifest command. */
-export function commandSet(root: string, checks: readonly Check[], config: Pick<PregateConfig, 'runner' | 'selection'>, localTestRunner?: LocalTestRunner | null, extraRunners?: readonly string[]): string {
+export function commandSet(root: string, checks: readonly Check[], config: Pick<PregateConfig, 'runner' | 'selection' | 'detected_runners' | 'overlap_runners'>, localTestRunner?: LocalTestRunner | null, extraRunners?: readonly string[]): string {
   const usesMakefile = checks.some(c => isMakefileSource(c.source) || invokesMake(c.body ?? c.command))
     || isMakefileSource(localTestRunner?.source)
     || invokesMake(localTestRunner?.body ?? localTestRunner?.command)
@@ -280,6 +280,8 @@ export function commandSet(root: string, checks: readonly Check[], config: Pick<
     scripts: packageScripts(root),
     runner: config.runner ?? detectedRunnerInputs(root),
     selection: Object.entries(config.selection ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    ...(config.detected_runners === undefined ? {} : { detected_runners: Object.entries(config.detected_runners).sort(([a], [b]) => a.localeCompare(b)) }),
+    ...(config.overlap_runners?.length ? { overlap_runners: [...config.overlap_runners].sort() } : {}),
     ...(localTestRunner ? { localTestRunner: [localTestRunner.command, localTestRunner.body ?? '', localTestRunner.source, ...(localTestRunner.steps?.map(s => [s.command, s.body ?? '']) ?? [])] } : {}),
     ...(extraRunners?.length ? { extraRunners: [...extraRunners].sort() } : {}),
     ...(usesMakefile ? { makefiles: makefileDigests(root) } : {}),
@@ -330,7 +332,7 @@ export function isTrusted(root: string, set: string, env: NodeJS.ProcessEnv = pr
 }
 
 /** Record root -> command-set hash (0600, atomic, one row per repo) and log the grant beside the verify-gate grants. */
-export function recordTrust(root: string, set: string, checks: readonly Check[], config: Pick<PregateConfig, 'runner' | 'selection'>, env: NodeJS.ProcessEnv = process.env, localTestRunner?: LocalTestRunner | null, extraRunners?: readonly string[]): void {
+export function recordTrust(root: string, set: string, checks: readonly Check[], config: Pick<PregateConfig, 'runner' | 'selection' | 'detected_runners' | 'overlap_runners'>, env: NodeJS.ProcessEnv = process.env, localTestRunner?: LocalTestRunner | null, extraRunners?: readonly string[]): void {
   const store = trustStore(env);
   const keys = trustKeys(root);
   const key = keys[0];
@@ -343,7 +345,7 @@ export function recordTrust(root: string, set: string, checks: readonly Check[],
   fs.mkdirSync(sec, { recursive: true });
   const baseRunner = localTestRunner?.command ?? config.runner ?? 'detected';
   const runnerLabel = extraRunners?.length ? `${baseRunner} + ${extraRunners.join(' | ')}` : baseRunner;
-  const grant = { ts: new Date().toISOString(), root: key, set_sha256: set, checks: checks.map(c => c.command), runner: runnerLabel, selection: config.selection ?? {}, tty: !!process.stdin.isTTY };
+  const grant = { ts: new Date().toISOString(), root: key, set_sha256: set, checks: checks.map(c => c.command), runner: runnerLabel, detected_runners: config.detected_runners, overlap_runners: config.overlap_runners?.length ? config.overlap_runners : undefined, selection: config.selection ?? {}, tty: !!process.stdin.isTTY };
   fs.appendFileSync(path.join(sec, 'checks-trust-grants.jsonl'), JSON.stringify(grant) + '\n', { mode: 0o600 });
 }
 
