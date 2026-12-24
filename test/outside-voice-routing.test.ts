@@ -24,7 +24,8 @@ function readUnion(dir: string): string {
   return readFileSync(join(dir, 'SKILL.md'), 'utf8')
     + (existsSync(sectionDir) ? readdirSync(sectionDir).sort()
       .filter(file => file.endsWith('.md'))
-      .map(file => '\n' + readFileSync(join(sectionDir, file), 'utf8')).join('') : '');
+      .map(file => '\n' + readFileSync(join(sectionDir, file), 'utf8')).join('') : '')
+    ;
 }
 
 beforeAll(() => {
@@ -83,8 +84,9 @@ describe('generated automatic review coverage', () => {
       const host = ALL_HOST_CONFIGS.find(h => h.name === 'codex')!;
       const text = readUnion(skillDir(host, skill));
       expect(text).toContain('gstack-claude-code');
-      // Prose about the CLI is permitted; executable codex review commands are not.
-      expect(shellLines(text).filter(line => /\bcodex\s+(?:exec|review)\b/.test(line))).toEqual([]);
+      const codexCalls = shellLines(text).filter(line => /\bcodex\s+(?:exec|review)\b/.test(line) && !line.includes('echo "Not sent:'));
+      expect(codexCalls).toEqual([]);
+      if (skill === 'ship') expect(text).toContain('gstack-review-dispatch governed-voice');
       expect(text).toContain('Claude Code');
     });
   }
@@ -133,6 +135,8 @@ test('automatic workflow templates delegate reviewer commands to shared resolver
 });
 
 for (const host of ['claude', 'codex'] as const) {
+  // D4: upstream always-on passes now coexist with the governor slot, so
+  // extraction must remain executable on both hosts.
   test(`${host}: live E2E installs an executable extracted workflow from the actual host render`, () => {
     const repo = mkdtempSync(join(tmpdir(), 'gstack-outside-fixture-'));
     try {

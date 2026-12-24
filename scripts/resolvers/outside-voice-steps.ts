@@ -82,7 +82,7 @@ Then add the context block and mode-appropriate instructions:
 
 3. Run ${outsideVoiceFor(ctx).label} with the assembled prompt:
 
-${outsideVoiceInvocation(ctx, { timeoutMs: 300000 })}
+${outsideVoiceInvocation(ctx, { timeoutMs: 300000, reasoningEffort: 'medium', voice: 'second-opinion' })}
 
 **Error handling:** All errors are non-blocking — second opinion is a quality enhancement, not a prerequisite.
 ${outsideVoiceFailurePolicy(ctx, { timeoutMinutes: 5, onTimeout: 'fallback', stderrOnEmpty: false, fallback: 'native', escape: 1 })}
@@ -190,7 +190,7 @@ omit \`--finish PASS_START\` and set completed/converged false. Never create or 
 ${!isShip && ctx.host === 'gemini' ? `${runtimeRootPrelude(ctx)}\n"${toShellPath(ctx.paths.binDir)}/gstack-review-log" '{"skill":"edge-case-audit","status":"STATUS","source":"SOURCE","host":"gemini","outside_provider":"${v.id}","outside_status":"OUTSIDE_STATUS","phase":"edge-case","tier":"always","gate":"informational","completed":COMPLETED,"converged":CONVERGED}' --finish PASS_START` : `~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"${isShip ? 'adversarial-review' : 'edge-case-audit'}",${isShip ? '"via":"ship",' : ''}"timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"${ctx.host}","outside_provider":"${v.id}","outside_status":"OUTSIDE_STATUS","phase":"${isShip ? 'adversarial' : 'edge-case'}","tier":"always","gate":"informational","commit":"'"$(git rev-parse --short HEAD)"'","completed":COMPLETED,"converged":CONVERGED${isShip ? ',"findings":FINDINGS' : ''}}' --finish PASS_START`}
 \`\`\`
 - COMPLETED is true only with a completed response. CONVERGED also requires that the attempt made no edits.
-- SOURCE is the outside provider. OUTSIDE_STATUS is its actual status.
+- SOURCE is the outside provider. OUTSIDE_STATUS is its actual status.${isShip ? ' On a governed pass also save the carried `run_id`, `cycle`, resolved `model` and `effort` from the dispatch ledger.' : ''}
 - STATUS is "clean" for a completed pass without findings, "issues_found" for a completed pass with findings, or "unavailable" for an incomplete one.${isShip ? `
 - FINDINGS is a JSON array, one record per finding this attempt raised, in Step 9.4's
   shape (\`fingerprint\`, \`severity\`, \`blocking\`, \`raised_by\`, \`ledger_id\`) with ACTION
@@ -209,7 +209,7 @@ export function generateAdversarialStep(ctx: TemplateContext): string {
 
 A model from another family reads the same diff${isShip ? ' as the Red Team. No other reviewer runs' : ' as you did'}. Unavailable or disabled outside coverage stays explicit.
 
-**Is ${v.label} available?**
+**Is ${v.label} available?**${isShip ? ' Apply the following provider selection only on an ungoverned pass.' : ''}
 
 ${outsideVoicePreflight(ctx, { disabledBehavior: 'codex-only', redTeam: isShip ? 'Red Team' : 'rest of the review' })}
 
@@ -349,7 +349,7 @@ completed output. No background jobs.` : `Run the selected backend in the one fo
 Finish a failed attempt's termination before fallback; consume only its completed
 output. No background jobs or shared temporary paths.`}
 
-${outsideVoiceInvocation(ctx, { timeoutMs: 300000, role: 'plan-review' })}
+${outsideVoiceInvocation(ctx, { timeoutMs: 300000, role: 'plan-review', voice: 'plan-review' })}
 
 Present the full output verbatim:
 
@@ -584,9 +584,11 @@ ${codexPlanReviewRun(ctx, ceo, needsApprovalReadiness)}
 
 ${codexPlanBoundedWait(ctx, ceo, needsApprovalReadiness)}
 
-${codexPlanCrossModelTension(ctx)}**Persist the result:**${ctx.skillName === 'plan-ceo-review' ? '\nThis is best-effort review history under Step 0\'s Artifact outcomes table. Attempt it only when permitted. On failure, retain the error, show the actual fields as not persisted and continue; when forbidden, show those fields without attempting the write.' : ''}
+${codexPlanCrossModelTension(ctx)}Use this pass's outside-voice gate row for effort fields. Omit them if no decision was recorded.
+
+**Persist the result:**${ctx.skillName === 'plan-ceo-review' ? '\nThis is best-effort review history under Step 0\'s Artifact outcomes table. Attempt it only when permitted. On failure, retain the error, show the actual fields as not persisted and continue; when forbidden, show those fields without attempting the write.' : ''}
 \`\`\`bash
-~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"codex-plan-review","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"${ctx.host}","outside_provider":"${outsideVoiceFor(ctx).id}","outside_status":"OUTSIDE_STATUS","phase":"plan-review","commit":"'"$(git rev-parse --short HEAD)"'"}'
+~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"codex-plan-review","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"${ctx.host}","outside_provider":"${outsideVoiceFor(ctx).id}","outside_status":"OUTSIDE_STATUS","phase":"plan-review","effort":"{EFFECTIVE_EFFORT}","effort_source":"{EFFECTIVE_EFFORT_SOURCE}","effort_reason":"{EFFECTIVE_EFFORT_REASON}","commit":"'"$(git rev-parse --short HEAD)"'"}'
 \`\`\`
 
 Substitute: STATUS = "clean" only if a reviewer completed and found no issues; "issues_found" if findings exist, or "unavailable" if neither reviewer completed. Never count missing coverage as a clean review.${['plan-ceo-review', 'plan-eng-review'].includes(ctx.skillName) ? ' A completed native fallback uses SOURCE=in-host, OUTSIDE_STATUS=unavailable, and STATUS=clean or issues_found from its findings. These findings are the reviewer\'s, even if later resolved by the parent.' : ''}
@@ -656,7 +658,7 @@ THE DOCS AND DIFF: <include current contents of each touched document, with its 
 
 **If \`CODEX_MODE: ready\`${outsideVoiceFor(ctx).id === 'codex' ? ' (or \`unverified\`)' : ''} — run ${outsideVoiceFor(ctx).label}:**
 
-${outsideVoiceInvocation(ctx, { timeoutMs: 300000, diffCommand: 'DOC_DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD) && git diff "$DOC_DIFF_BASE" HEAD' })}
+${outsideVoiceInvocation(ctx, { timeoutMs: 300000, reasoningEffort: 'medium', voice: 'doc-release', diffCommand: 'DOC_DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD) && git diff "$DOC_DIFF_BASE" HEAD' })}
 
 Present the full output verbatim under \`${outsideVoiceFor(ctx).label.toUpperCase()} SAYS (documentation review):\`.
 
@@ -693,9 +695,11 @@ Options:
 On A or per-finding approvals, make the approved edits yourself (the tool never silently
 rewrites docs), respecting the skill's CHANGELOG and VERSION restrictions. Step 9 then commits and pushes those edits along with the other doc updates; do not end the workflow here. On B, note the gaps in the output so they're visible.
 
+Use this pass's outside-voice gate row for effort fields. Omit them if no decision was recorded.
+
 **Persist the result:**
 \`\`\`bash
-~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"codex-doc-review","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"${ctx.host}","outside_provider":"${outsideVoiceFor(ctx).id}","outside_status":"OUTSIDE_STATUS","phase":"documentation","commit":"'"$(git rev-parse --short HEAD)"'"}'
+~/.claude/skills/gstack/bin/gstack-review-log '{"skill":"codex-doc-review","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"STATUS","source":"SOURCE","host":"${ctx.host}","outside_provider":"${outsideVoiceFor(ctx).id}","outside_status":"OUTSIDE_STATUS","phase":"documentation","effort":"{EFFECTIVE_EFFORT}","effort_source":"{EFFECTIVE_EFFORT_SOURCE}","effort_reason":"{EFFECTIVE_EFFORT_REASON}","commit":"'"$(git rev-parse --short HEAD)"'"}'
 \`\`\`
 Substitute: STATUS = "clean" only if a reviewer completed and found no gaps; "issues_found" if gaps exist, or "unavailable" if neither reviewer completed. ${outsideVoiceProvenance(ctx, 'documentation')}
 

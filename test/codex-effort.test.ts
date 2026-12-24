@@ -93,6 +93,12 @@ describe('gstack outside reviews use the same precedence', () => {
     expect(read('lib/outside-voice-runner.ts')).toContain("runScriptSync(probe, ['check-effort', req.effort]");
   });
 
+  test('the governed ship voice passes its planned effort to the runner', () => {
+    const voice = read('lib/review-dispatch-voice.ts');
+    expect(voice).toContain('const effort = plan.codexEffort;');
+    expect(voice).toContain("'--governed-brief', '--effort', effort");
+  });
+
   const fakeBin = path.join(TMP, 'bin');
   const capture = path.join(TMP, 'codex-args');
   fs.mkdirSync(fakeBin, { recursive: true });
@@ -126,55 +132,67 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"SCORE: 8"}
     return fs.existsSync(capture) ? fs.readFileSync(capture, 'utf8').split('\n') : [];
   }
 
-  test('an ordinary gate takes env, then config, then its default', () => {
-    expect(dispatchedArgs('review', undefined, undefined)).toContain('model_reasoning_effort="high"');
-    expect(dispatchedArgs('review', undefined, 'low')).toContain('model_reasoning_effort="low"');
-    expect(dispatchedArgs('review', 'max', 'low')).toContain('model_reasoning_effort="max"');
-    expect(dispatchedArgs('review', 'banana', undefined)).toEqual([]);
+  test.each([
+    ['default', undefined, undefined, 'high'], ['config', undefined, 'low', 'low'],
+    ['env', 'max', 'low', 'max'], ['invalid', 'banana', undefined, null],
+  ] as const)('ordinary gate precedence: %s', (_name, exported, stored, expected) => {
+    const args = dispatchedArgs('review', exported, stored);
+    if (expected) expect(args).toContain(`model_reasoning_effort="${expected}"`);
+    else expect(args).toEqual([]);
   });
 
   const FENCES = (['review-mode', 'challenge-mode', 'consult-mode'] as const).flatMap(mode =>
     read(`codex/sections/${mode}.md`).split('\n').filter(line => /run-with-timeout --user-invoked --effort \w+ --request-effort '<effort-level>' \d+ codex /.test(line))
       .map(line => ({ mode, line: line.trim().split(' | tee ')[0] })));
 
-  test('all four rendered /codex dispatches carry the request level to the probe, over env and codex_effort', () => {
+  // One dispatch per bounded free case: preserve all four fences and every precedence/refusal arm.
+  const scenarios = ['config', 'request', 'unreasoned-xhigh', 'reasoned-xhigh', 'max', 'request-over-env', 'placeholder', 'invalid'] as const;
+  for (const { mode: baseMode, line } of FENCES) for (const scenario of scenarios) {
+    const mode = baseMode + ' fence ' + FENCES.findIndex(f => f.line === line);
+    test(`${mode}: ${scenario} carries request precedence and refusal evidence`, () => {
     expect(FENCES.length).toBe(4);
     const dispatches = (['review-mode', 'challenge-mode', 'consult-mode'] as const).flatMap(mode =>
       read(`codex/sections/${mode}.md`).split('\n').filter(line => /run-with-timeout\b.*\bcodex (exec|review)\b/.test(line)));
     expect(dispatches.length).toBe(FENCES.length);
     expect(dispatches.filter(line => /\bcodex review\b/.test(line))).toEqual([]);
-    const state = path.join(TMP, 'state-codex-request-effort');
+    const state = path.join(TMP, 'state-codex-request-effort-' + (mode + '-' + scenario).replace(/[^a-z0-9-]/g, '-'));
     fs.mkdirSync(state, { recursive: true });
     fs.writeFileSync(path.join(state, 'config.yaml'), 'codex_effort: low\n');
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(CODEX_|GSTACK_CODEX_|OPENAI_)/.test(k)) env[k] = v;
     Object.assign(env, { PATH: `${fakeBin}:${process.env.PATH}`, GSTACK_HOME: state, GSTACK_STATE_ROOT: '', CODEX_HOME: TMP, GSTACK_ACTIVE_HOST: 'claude', CLAUDECODE: '1' });
     const err = path.join(TMP, 'dispatch-err');
-    const run = (line: string, level: string, exported?: string) => {
+    const run = (line: string, level: string, exported?: string, reason?: string) => {
       fs.rmSync(capture, { force: true });
       fs.rmSync(err, { force: true });
       const script = [`_CODEX_PROBE=${JSON.stringify(path.join(ROOT, 'bin', 'gstack-codex-probe'))}`, '_CODEX_SANDBOX_MODE=read-only', '_CODEX_SEL=gpt-test',
         `_REPO_ROOT=${JSON.stringify(repo)}`, `PROMPT_FILE=${JSON.stringify(prompt)}`, `_PROMPT_FILE=${JSON.stringify(prompt)}`, '_SID=sid-test',
         `TMPOUT=${JSON.stringify(path.join(TMP, 'dispatch-out'))}`, `TMPRESP=${JSON.stringify(path.join(TMP, 'dispatch-resp'))}`, `TMPERR=${JSON.stringify(err)}`,
         line.replace('<base>', 'HEAD').replace(`'<effort-level>'`, `'${level}'`)].join('\n');
-      const r = spawnSync('bash', ['-c', script], { cwd: repo, env: exported ? { ...env, GSTACK_CODEX_EFFORT: exported } : env, encoding: 'utf8', timeout: 60_000 });
+      const r = spawnSync('bash', ['-c', script], { cwd: repo, env: { ...env, ...(exported ? { GSTACK_CODEX_EFFORT: exported } : {}), ...(reason ? { GSTACK_CODEX_EFFORT_REASON: reason } : {}) }, encoding: 'utf8', timeout: 60_000 });
       return { status: r.status, args: fs.existsSync(capture) ? fs.readFileSync(capture, 'utf8').split('\n') : [], stderr: fs.existsSync(err) ? fs.readFileSync(err, 'utf8') : '' };
     };
-    for (const { mode, line } of FENCES) {
-      expect(run(line, '').args, mode).toContain('model_reasoning_effort="low"');
-      expect(run(line, 'medium').args, mode).toContain('model_reasoning_effort="medium"');
-      expect(run(line, 'xhigh').args, mode).toContain('model_reasoning_effort="xhigh"');
-      expect(run(line, 'medium', 'max').args, mode).toContain('model_reasoning_effort="medium"');
-      const unfilled = run(line, '<effort-level>');
-      expect(unfilled.args, mode).toEqual([]);
-      expect(unfilled.stderr, mode).toContain('placeholder was left unfilled');
-      const bogus = run(line, 'bogus');
-      expect(bogus.args, mode).toEqual([]);
-      expect(bogus.status, mode).toBe(1);
-      expect(bogus.stderr, mode).toContain("CODEX_EFFORT: invalid — 'bogus' from /codex --effort");
-      expect(bogus.stderr, mode).toContain('--effort medium');
-    }
-  });
+      if (scenario === 'config') expect(run(line, '').args, mode).toContain('model_reasoning_effort="low"');
+      if (scenario === 'request') expect(run(line, 'medium').args, mode).toContain('model_reasoning_effort="medium"');
+      if (scenario === 'unreasoned-xhigh') {
+        const refused = run(line, 'xhigh'); expect(refused.args, mode).toEqual([]);
+        expect(refused.stderr, mode).toContain('requires an explicit user override');
+      }
+      if (scenario === 'reasoned-xhigh') expect(run(line, 'xhigh', undefined, 'Explicit one-run test override').args, mode).toContain('model_reasoning_effort="xhigh"');
+      if (scenario === 'max') expect(run(line, 'max').args, mode).toContain('model_reasoning_effort="max"');
+      if (scenario === 'request-over-env') expect(run(line, 'medium', 'max').args, mode).toContain('model_reasoning_effort="medium"');
+      if (scenario === 'placeholder') {
+        const unfilled = run(line, '<effort-level>'); expect(unfilled.args, mode).toEqual([]);
+        expect(unfilled.stderr, mode).toContain('placeholder was left unfilled');
+      }
+      if (scenario === 'invalid') {
+        const bogus = run(line, 'bogus'); expect(bogus.args, mode).toEqual([]);
+        expect(bogus.status, mode).toBe(1);
+        expect(bogus.stderr, mode).toContain("CODEX_EFFORT: invalid — 'bogus' from /codex --effort");
+        expect(bogus.stderr, mode).toContain('--effort medium');
+      }
+    });
+  }
 
   test('check-effort --request outranks env and config, and names the flag when the level is invalid', () => {
     const probe = path.join(ROOT, 'bin', 'gstack-codex-probe');

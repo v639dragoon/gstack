@@ -3,7 +3,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ALL_MODEL_NAMES, resolveModel, type Model } from './models';
+import { ALL_MODEL_NAMES, SOL_PROFILE_MODELS, resolveModel, type Model } from './models';
 import { CODEX_MODEL_REPAIR, codexConfigModel, codexNativeModel, ModelPolicyError, resolvePlanReviewModel, selectionRepair, type ModelSelection } from '../lib/model-policy';
 import { emitModelPolicyNotice } from '../lib/model-policy-notice';
 import { newestModel } from '../lib/model-families';
@@ -98,10 +98,11 @@ export function resolveCodexGenerationModel(opts: {
   }
 
   // Sol is exact-only by design (Terra/Luna/dated snapshots must not inherit
-  // its profile), but a near-miss like 'gpt-5.6-sol-2026-08-01' silently
+  // its profile), but a near-miss like 'gpt-6.2-sol-2026-11-20' silently
   // family-mapping to generic gpt is unobservable — surface it.
-  if (model === 'gpt' && parsed.model.trim().startsWith('gpt-5.6-sol') && parsed.model.trim() !== 'gpt-5.6-sol') {
-    warnings.push(`Model '${sanitize(parsed.model)}' maps to the generic gpt profile — the Sol profile requires the exact ID 'gpt-5.6-sol'.`);
+  const configuredModel = parsed.model.trim();
+  if (model === 'gpt' && SOL_PROFILE_MODELS.some(solModel => configuredModel.startsWith(solModel) && configuredModel !== solModel)) {
+    warnings.push(`Model '${sanitize(parsed.model)}' maps to the generic gpt profile — the Sol profile requires the exact ID 'gpt-5.6-sol' or 'gpt-6-sol' or 'gpt-6.1-sol' or 'gpt-6.2-sol'.`);
   }
 
   return { model, source: configPath, warnings };
@@ -148,7 +149,9 @@ export function resolveCodexRuntimeModel(opts: {
   if (opts.explicit) return chosen('explicit request', opts.explicit);
   if (env.GSTACK_CODEX_MODEL) return chosen('GSTACK_CODEX_MODEL', env.GSTACK_CODEX_MODEL);
   const named = codexConfigModel({ ...opts, env });
-  if (named.value === null) return { kind: opts.kind, model: CODEX_DEFAULT_ID, source: `gstack default (${named.source})` };
+  if (named.value === null) {
+    return { kind: opts.kind, model: CODEX_DEFAULT_ID, source: `gstack default (${named.source})` };
+  }
   return chosen(named.source, named.value);
 }
 

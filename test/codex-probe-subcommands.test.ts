@@ -192,13 +192,86 @@ describe('gstack-codex-probe subcommands', () => {
     } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
   });
 
+  test('effective effort is guarded before sending, and the receipt records upstream env/config/default precedence', () => {
+    const f = fixture();
+    try {
+      // D4 v1.91.92 permits max via env/config; only xhigh/ultra require a
+      // recorded user override. Upstream codex-effort.test.ts covers max.
+      for (const level of ['xhigh', 'ultra']) {
+        expect(probe(f, 'run-with-timeout --effort medium 20 codex exec -', { GSTACK_CODEX_EFFORT: level }).code).toBe(1);
+        fs.writeFileSync(path.join(f.state, 'config.yaml'), `codex_effort: ${level}\n`);
+        expect(probe(f, 'run-with-timeout --effort medium 20 codex exec -').code).toBe(1);
+      }
+      expect(calls(f)).toEqual([]);
+      fs.writeFileSync(path.join(f.state, 'config.yaml'), 'codex_effort: low\n');
+      const receipt = path.join(f.home, 'effort.json');
+      expect(probe(f, 'run-with-timeout --effort medium 20 codex exec -', { GSTACK_CODEX_EFFORT_RECEIPT: receipt }).code).toBe(0);
+      expect(JSON.parse(fs.readFileSync(receipt, 'utf8'))).toEqual({ effort: 'low', effort_source: 'config', effort_reason: '' });
+      const overrideReceipt = path.join(f.home, 'override.json');
+      const reason = 'Owner requested "extra" reasoning';
+      expect(probe(f, 'run-with-timeout --effort medium 20 codex exec -', { GSTACK_CODEX_EFFORT: 'xhigh', GSTACK_CODEX_EFFORT_REASON: reason, GSTACK_CODEX_EFFORT_RECEIPT: overrideReceipt }).code).toBe(0);
+      expect(JSON.parse(fs.readFileSync(overrideReceipt, 'utf8'))).toEqual({ effort: 'xhigh', effort_source: 'user-override', effort_reason: reason });
+      expect(calls(f)).toHaveLength(2);
+    } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  // The ordinary effort record is logged BESIDE the dispatch so gstack-gate-log's
+  // process starts are not charged to the Codex call's deadline (the cache-hit
+  // budget case in model-role-invocation.test.ts). It must still be on disk when
+  // the probe returns, leave no temp file, never block an ordinary dispatch, and
+  // never relax the override rule: an xhigh/ultra choice that cannot be recorded
+  // still sends nothing.
+  test('the effort record lands before run-with-timeout returns; only an override refuses when it cannot be logged', () => {
+    const f = fixture();
+    try {
+      const tmp = path.join(f.home, 'tmp');
+      fs.mkdirSync(tmp);
+      // macOS's git launcher initializes an OS cache in a fresh TMPDIR. Establish
+      // that native fixture input before asserting the probe creates no temp files.
+      const native = spawnSync('git', ['--version'], { env: { ...f.env, TMPDIR: tmp }, encoding: 'utf8', timeout: 10_000 });
+      expect(native.status).toBe(0);
+      const nativeFiles = fs.readdirSync(tmp);
+
+      const gateRows = (runId: string) => {
+        const rows: Array<Record<string, unknown>> = [];
+        const walk = (dir: string) => {
+          for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+            const p = path.join(dir, e.name);
+            if (e.isDirectory()) walk(p);
+            else if (e.name.endsWith('-gates.jsonl')) {
+              for (const line of fs.readFileSync(p, 'utf8').split('\n').filter(Boolean)) rows.push(JSON.parse(line));
+            }
+          }
+        };
+        walk(f.state);
+        return rows.filter(r => r.gate === 'codex-effort-decision' && r.run_id === runId);
+      };
+      expect(probe(f, 'run-with-timeout --effort medium 20 codex exec -', { TMPDIR: tmp, GSTACK_RUN_ID: 'effort-ordinary' }).code).toBe(0);
+      expect(gateRows('effort-ordinary')).toMatchObject([{ effort: 'medium', effort_source: 'default', decision: 'resolved' }]);
+      expect(probe(f, 'run-with-timeout --effort medium 20 codex exec -', { TMPDIR: tmp, GSTACK_RUN_ID: 'effort-override', GSTACK_CODEX_EFFORT: 'xhigh', GSTACK_CODEX_EFFORT_REASON: 'Owner asked' }).code).toBe(0);
+      expect(gateRows('effort-override')).toMatchObject([{ effort: 'xhigh', effort_source: 'user-override', effort_reason: 'Owner asked' }]);
+      expect(fs.readdirSync(tmp)).toEqual(nativeFiles);
+      expect(calls(f)).toHaveLength(2);
+
+      const unwritable = path.join(f.home, 'not-a-directory');
+      fs.writeFileSync(unwritable, '');
+      expect(probe(f, 'run-with-timeout --effort medium 20 codex exec -', { TMPDIR: tmp, GSTACK_HOME: unwritable }).code).toBe(0);
+      expect(calls(f)).toHaveLength(3);
+      const refused = probe(f, 'run-with-timeout --effort medium 20 codex exec -', { TMPDIR: tmp, GSTACK_HOME: unwritable, GSTACK_CODEX_EFFORT: 'xhigh', GSTACK_CODEX_EFFORT_REASON: 'Owner asked' });
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain('override could not be recorded; no Codex call was made.');
+      expect(calls(f)).toHaveLength(3);
+      expect(fs.readdirSync(tmp)).toEqual(nativeFiles);
+    } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+  });
+
   test('run-with-timeout --effort appends the resolved effort to the codex command; a bad level or non-codex command never runs', () => {
     const f = fixture();
     try {
       expect(probe(f, 'run-with-timeout --effort high 20 codex exec - --json').code).toBe(0);
       fs.writeFileSync(path.join(f.state, 'config.yaml'), 'codex_effort: low\n');
       expect(probe(f, 'run-with-timeout --user-invoked --effort high 20 codex review --base main').code).toBe(0);
-      expect(probe(f, 'run-with-timeout --effort medium 20 codex exec -', { GSTACK_CODEX_EFFORT: 'xhigh' }).code).toBe(0);
+      expect(probe(f, 'run-with-timeout --effort medium 20 codex exec -', { GSTACK_CODEX_EFFORT: 'xhigh', GSTACK_CODEX_EFFORT_REASON: 'Owner requested extra reasoning' }).code).toBe(0);
       expect(calls(f)).toEqual([
         'exec - --json -c model_reasoning_effort="high"',
         'review --base main -c model_reasoning_effort="low"',

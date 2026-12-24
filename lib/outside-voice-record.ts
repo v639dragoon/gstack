@@ -14,7 +14,7 @@ export const UNPROVEN_NATIVE = 'the outside read recorded no recognizable native
 
 export const OUTSIDE_VOICE_STATUSES = ['completed', 'unavailable', 'skipped'] as const;
 export type OutsideVoiceStatus = typeof OUTSIDE_VOICE_STATUSES[number];
-export interface OutsideVoiceRecord { status: OutsideVoiceStatus; provider: string; model: string; family: ModelFamily | string; native_family?: ModelFamily | string; reason?: string }
+export interface OutsideVoiceRecord { status: OutsideVoiceStatus; provider: string; model: string; family: ModelFamily | string; native_family?: ModelFamily | string; reviewer?: 'codex-structured'; reason?: string }
 /** Who read: recorded on a collected outside voice's output event; `reported` is a closing OUTSIDE_STATUS other than completed (unverified). */
 export interface OutsideProvenance { provider: string; model: string; family: ModelFamily | string; native_model?: string; native_family?: ModelFamily | string; reported?: string }
 
@@ -80,6 +80,10 @@ export function outsideVoiceProblem(r: unknown): string | undefined {
   if (!(OUTSIDE_VOICE_STATUSES as readonly unknown[]).includes(v.status)) return `outside_voice.status must be one of ${OUTSIDE_VOICE_STATUSES.join(', ')}, got ${JSON.stringify(v.status)}`;
   for (const k of ['provider', 'model', 'family'] as const) if (typeof v[k] !== 'string' || !v[k]) return `outside_voice.${k} must be a non-empty string`;
   if (v.status !== 'completed') return undefined;
+  if (v.reviewer === 'codex-structured') {
+    return v.provider === 'codex-cli' && v.family === 'openai' && familyOf(String(v.model)) === 'openai'
+      ? undefined : 'codex-structured coverage needs a recognized Codex model and the codex-cli provider';
+  }
   const why = unprovenCoverage({ model: String(v.model), family: String(v.family), native_family: typeof v.native_family === 'string' ? v.native_family : undefined });
   return why && `outside_voice records a completed read by ${v.model} (family ${v.family}, native_family ${typeof v.native_family === 'string' ? v.native_family : 'none'}), but ${why}; record it as unavailable`;
 }

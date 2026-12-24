@@ -53,6 +53,8 @@ export interface RunnerRequest {
   binDir?: string;
   /** codex-cli: the gate's default reasoning effort, resolved by gstack-codex-probe check-effort (GSTACK_CODEX_EFFORT, then config codex_effort, then this); unset keeps high. */
   effort?: string;
+  /** A rendered governed brief with pinned model, effort, and read-only access. */
+  governedBrief?: boolean;
   /** codex-cli: grace period in milliseconds between SIGTERM and SIGKILL on cancel or timeout (defaults to 10000). */
   killGraceMs?: number;
 }
@@ -255,8 +257,8 @@ class CodexCliRunner implements OutsideRunner {
     if (!CODEX_SANDBOX_VALUES.has(sandbox)) {
       return finish({ ...base, status: 'unavailable', exit: 1, reason: 'model_unselected', detail: `select-model returned unsupported sandbox ${JSON.stringify(sandbox)}` }, started);
     }
-    let effort = 'high';
-    if (req.effort) {
+    let effort = req.governedBrief ? req.effort! : 'high';
+    if (req.effort && !req.governedBrief) {
       const check = runScriptSync(probe, ['check-effort', req.effort], { cwd: req.cwd, env, encoding: 'utf8', timeout: 30_000, windowsHide: true });
       const level = /^CODEX_EFFORT: ([a-z]+)$/m.exec(check.stdout ?? '')?.[1];
       if (check.error || check.status !== 0 || !level || !CODEX_EFFORT_SET.has(level)) {
@@ -274,7 +276,7 @@ class CodexCliRunner implements OutsideRunner {
     fs.rmSync(lastMessageFile, { force: true });
     const modelArgs = isSafeUnquotedCodexModel(selected) ? ['-c', `model=${selected}`] : ['--model', selected];
     const catalogArgs = codexCatalogOverrideArgs({ model: selected, env });
-    const argv = ['codex', 'exec', '-', '-C', req.cwd, '-s', sandbox, ...modelArgs, ...catalogArgs, '-c', 'skills.include_instructions=false',
+    const argv = ['codex', 'exec', '-', '-C', req.cwd, '-s', req.governedBrief ? 'read-only' : sandbox, ...modelArgs, ...catalogArgs, '-c', 'skills.include_instructions=false',
       '-c', `model_reasoning_effort=${effort}`, '-c', 'web_search=cached', '--json', '-o', lastMessageFile];
     this.child = Bun.spawn(argv, { cwd: req.cwd, env, stdin: new Blob([prompt]), stdout: Bun.file(eventsFile), stderr: Bun.file(stderrFile) });
     let timerFired = false;

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+GSTACK_BUN_CONFIG=/dev/null; case "${OSTYPE:-}" in msys*|cygwin*) if command -v cygpath >/dev/null 2>&1; then GSTACK_BUN_CONFIG=NUL; fi ;; esac
 # gstack-codex-probe: shared helper for /codex, /autoplan and every outside
 # review. Run it as a command, one subcommand per probe (`gstack-codex-probe
 # help`): it prints KEY: value lines on stdout, human status lines where they
@@ -173,6 +174,22 @@ _gstack_codex_select_model() {
   if ! command -v bun >/dev/null 2>&1; then
     echo "CODEX_MODEL: unresolved — bun is not on PATH, so gstack cannot read the Codex model choice. Reinstall gstack with ./setup; no Codex call was made." >&2
     return 1
+  fi
+  # A fork voice route supplies an explicit request and gate default to the
+  # upstream carrier, before its single selection/probe. No second resolver
+  # may replace the selected model after readiness.
+  _GSTACK_CODEX_ROUTE_EFFORT=""
+  if [ -n "${GSTACK_CODEX_VOICE:-}" ]; then
+    local _route _root CODEX_MODEL="" CODEX_ROUTE_EFFORT="" CODEX_EFFORT CODEX_VOICE
+    local CODEX_MODEL_REQUESTED CODEX_MODEL_SOURCE CODEX_MODEL_SUBSTITUTED CODEX_MODEL_SUBSTITUTION_REASON
+    local CODEX_MODEL_EXEC_FLAGS CODEX_MODEL_REVIEW_FLAGS
+    _root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+    if [ -f "$_root/.gstack-policy.json" ]; then
+      _route=$("$_GSTACK_CODEX_BIN/gstack-codex-model" resolve --voice "$GSTACK_CODEX_VOICE" --effort "${GSTACK_CODEX_VOICE_DEFAULT:-high}" --selection-only) || return 1
+      eval "$_route" || return 1
+      [ -n "$_explicit" ] || _explicit="$CODEX_MODEL"
+      _GSTACK_CODEX_ROUTE_EFFORT="$CODEX_ROUTE_EFFORT"
+    fi
   fi
   # Function-local argv: each value stays one literal argument in bash and zsh.
   set -- --runtime "$_kind"
@@ -562,9 +579,9 @@ _gstack_codex_probe_round_trip() {
   local _out _code _cat_path
   _cat_path=$(_gstack_codex_catalog_override_path "$_model" codex) || _cat_path=""
   if [ -n "$_cat_path" ]; then
-    _out=$(_gstack_codex_timeout_wrapper 30 codex exec --skip-git-repo-check -s read-only -c "model=\"$_model\"" -c "model_catalog_json=$_cat_path" -c 'skills.include_instructions=false' "reply OK" </dev/null 2>&1)
+    _out=$(_gstack_codex_timeout_wrapper 30 codex exec --skip-git-repo-check -s read-only -c "model=\"$_model\"" -c "model_catalog_json=$_cat_path" -c 'model_reasoning_effort="low"' -c 'skills.include_instructions=false' "reply OK" </dev/null 2>&1)
   else
-    _out=$(_gstack_codex_timeout_wrapper 30 codex exec --skip-git-repo-check -s read-only -c "model=\"$_model\"" -c 'skills.include_instructions=false' "reply OK" </dev/null 2>&1)
+    _out=$(_gstack_codex_timeout_wrapper 30 codex exec --skip-git-repo-check -s read-only -c "model=\"$_model\"" -c 'model_reasoning_effort="low"' -c 'skills.include_instructions=false' "reply OK" </dev/null 2>&1)
   fi
   _code=$?
   if [ "$_code" -eq 0 ]; then
@@ -818,6 +835,120 @@ _gstack_codex_lock_release() {
   return 0
 }
 
+# --- Named-model availability probe (model routing) ---------------------------
+
+_gstack_codex_model_available() {
+  _gstack_codex_consent 0 || return 3
+  # A review plan may route a Codex slot to a NAMED model (`--model <slug>`,
+  # e.g. gpt-6.3-astra on dohma's C/D tiers) that differs from the client
+  # default. Availability is a property of the installed CLI AND the account:
+  # a too-old CLI answers HTTP 400 "requires a newer version of Codex", an
+  # unentitled account answers 400 "not supported". This is the ONE minimal
+  # access check the dispatcher makes before pinning the model:
+  #   1. client metadata: `codex debug models` must list the slug (a local
+  #      catalog read, no tokens); a slug the client does not know is
+  #      unavailable on this CLI without a round trip;
+  #   2. one short `codex exec --model <slug> "reply OK"` round trip confirms
+  #      the account can run it.
+  # Cached per slug under a signature of config.toml + auth.json mtimes + the
+  # CLI version (1h available / 15 min unavailable), so a CLI upgrade or a
+  # re-login re-probes at once. Inconclusive (timeout/transient) is NEVER
+  # cached and is reported distinctly: the caller keeps its default route for
+  # THIS run, because a routed review that 400s mid-flight burns its single
+  # retry, and a review must never be re-run on a second model automatically.
+  #
+  # Contract (first stdout line, exit code):
+  #   MODEL_AVAILABLE (0)                 — round trip succeeded (or cached)
+  #   MODEL_UNAVAILABLE (1)               — deterministic 400 / not in catalog;
+  #                                         HINT lines follow
+  #   MODEL_AVAILABILITY_INCONCLUSIVE (3) — timeout or transient; not cached
+  # Only call this AFTER _gstack_codex_auth_probe passes.
+  local _slug="$1"
+  case "$_slug" in
+    ''|*[!A-Za-z0-9._-]*) echo "MODEL_UNAVAILABLE"; echo "HINT: model slug missing or malformed."; return 1 ;;
+  esac
+  local _codex_home="${CODEX_HOME:-$HOME/.codex}"
+  local _gstack_home
+  _gstack_home="$(. "$_GSTACK_CODEX_BIN/gstack-state-root.sh" 2>/dev/null && gstack_state_root)" || return 3
+  local _cache="$_gstack_home/.codex-model-available-$_slug"
+  local _cfg_m _auth_m _ver _sig
+  _cfg_m=$(stat -c %Y "$_codex_home/config.toml" 2>/dev/null || stat -f %m "$_codex_home/config.toml" 2>/dev/null || echo 0)
+  _auth_m=$(stat -c %Y "$_codex_home/auth.json" 2>/dev/null || stat -f %m "$_codex_home/auth.json" 2>/dev/null || echo 0)
+  case "$_cfg_m" in ''|*[!0-9]*) _cfg_m=0 ;; esac
+  case "$_auth_m" in ''|*[!0-9]*) _auth_m=0 ;; esac
+  _ver=$(_gstack_codex_timeout_wrapper 5 codex --version </dev/null 2>/dev/null | head -1 | tr -c 'A-Za-z0-9.' '_')
+  _sig="${_cfg_m}-${_auth_m}-${_ver:-unknown}"
+  local _now
+  _now=$(date +%s 2>/dev/null || echo 0)
+  if [ -f "$_cache" ]; then
+    local _c_line _c_status _c_ts _c_sig
+    _c_line=$(head -1 "$_cache" 2>/dev/null)
+    _c_status=$(printf '%s' "$_c_line" | cut -d' ' -f1)
+    _c_ts=$(printf '%s' "$_c_line" | cut -d' ' -f2)
+    _c_sig=$(printf '%s' "$_c_line" | cut -d' ' -f3)
+    case "$_c_ts" in ''|*[!0-9]*) _c_ts=0 ;; esac
+    if [ "$_c_status" = "MODEL_AVAILABLE" ] && [ "$_c_sig" = "$_sig" ] && [ $((_now - _c_ts)) -lt 3600 ]; then
+      echo "MODEL_AVAILABLE (cached)"
+      return 0
+    fi
+    if [ "$_c_status" = "MODEL_UNAVAILABLE" ] && [ "$_c_sig" = "$_sig" ] && [ $((_now - _c_ts)) -lt 900 ]; then
+      echo "MODEL_UNAVAILABLE (cached)"
+      sed -n '2,4p' "$_cache" 2>/dev/null
+      return 1
+    fi
+  fi
+  # Step 1: client metadata. Only a SUCCESSFUL catalog read that omits the
+  # slug is evidence; a CLI whose debug command fails falls through to the
+  # round trip, which is the authoritative answer either way.
+  local _catalog _catalog_rc
+  _catalog=$(_gstack_codex_timeout_wrapper 20 codex debug models </dev/null 2>/dev/null)
+  _catalog_rc=$?
+  if [ "$_catalog_rc" -eq 0 ] && printf '%s' "$_catalog" | grep -q '"slug"' \
+     && ! printf '%s' "$_catalog" | grep -q "\"slug\":[[:space:]]*\"$_slug\""; then
+    mkdir -p "$_gstack_home" 2>/dev/null || true
+    {
+      printf 'MODEL_UNAVAILABLE %s %s\n' "$_now" "$_sig"
+      echo "HINT: '$_slug' is not in this Codex CLI's model catalog (codex debug models, $(_gstack_codex_timeout_wrapper 5 codex --version </dev/null 2>/dev/null | head -1))."
+      echo "HINT: a newer CLI may carry it: npm install -g @openai/codex@latest, then re-run; the cache re-probes on a version change."
+    } > "$_cache" 2>/dev/null || true
+    echo "MODEL_UNAVAILABLE"
+    sed -n '2,4p' "$_cache" 2>/dev/null
+    _gstack_codex_log_event "codex_model_unavailable" 2>/dev/null || true
+    return 1
+  fi
+  # Step 2: one short round trip on the named model.
+  local _out _code
+  # Effort is pinned LOW: this is a reachability check, and an unpinned call
+  # would inherit whatever the ambient config resolves to (a user-level
+  # xhigh/max/ultra would be billed here, unlogged; ship red-team 2026-09-04).
+  _out=$(_gstack_codex_timeout_wrapper 45 codex exec --skip-git-repo-check -s read-only --model "$_slug" -c 'model_reasoning_effort="low"' "reply OK" </dev/null 2>&1)
+  _code=$?
+  if [ "$_code" -eq 0 ]; then
+    mkdir -p "$_gstack_home" 2>/dev/null || true
+    printf 'MODEL_AVAILABLE %s %s\n' "$_now" "$_sig" > "$_cache" 2>/dev/null || true
+    echo "MODEL_AVAILABLE"
+    return 0
+  fi
+  if printf '%s' "$_out" | grep -qiE 'requires a newer version of Codex|model.{0,40}is not supported|\\?"status\\?":[[:space:]]*400'; then
+    mkdir -p "$_gstack_home" 2>/dev/null || true
+    {
+      printf 'MODEL_UNAVAILABLE %s %s\n' "$_now" "$_sig"
+      printf '%s\n' "$_out" | grep -iE 'requires a newer version|not supported|status' | head -1 | sed 's/^/HINT: /'
+      if printf '%s' "$_out" | grep -qi 'requires a newer version of Codex'; then
+        echo "HINT: the installed CLI ($(_gstack_codex_timeout_wrapper 5 codex --version </dev/null 2>/dev/null | head -1)) is too old for '$_slug': npm install -g @openai/codex@latest, then re-run."
+      else
+        echo "HINT: this account cannot run '$_slug'; the default route stays in force."
+      fi
+    } > "$_cache" 2>/dev/null || true
+    echo "MODEL_UNAVAILABLE"
+    sed -n '2,4p' "$_cache" 2>/dev/null
+    _gstack_codex_log_event "codex_model_unavailable" 2>/dev/null || true
+    return 1
+  fi
+  echo "MODEL_AVAILABILITY_INCONCLUSIVE (exit $_code)"
+  return 3
+}
+
 # --- Version check ----------------------------------------------------------
 
 _gstack_codex_version_check() {
@@ -991,14 +1122,23 @@ _gstack_codex_effort_check() {
     echo "CODEX_EFFORT: invalid — the '<effort-level>' placeholder was left unfilled. Pass '' when the request has no --effort. No Codex call was made." >&2
     return 1
   fi
-  if [ -n "$_request" ]; then
+  if [ -n "${_GSTACK_CODEX_EFFORT_PIN:-}" ]; then
+    _chosen="$_GSTACK_CODEX_EFFORT_PIN"; _source="gate default"
+  elif [ -n "$_request" ]; then
     _chosen="$_request"; _source="/codex --effort"
   elif [ -n "${GSTACK_CODEX_EFFORT:-}" ]; then
     _chosen="$GSTACK_CODEX_EFFORT"; _source="env GSTACK_CODEX_EFFORT"
   else
     _cfg=$("$_GSTACK_CODEX_BIN/gstack-config" get codex_effort 2>/dev/null || true)
     if [ -n "$_cfg" ]; then _chosen="$_cfg"; _source="config codex_effort"
-    else _chosen="$_default"; _source="gate default"; fi
+    else
+      case "${GSTACK_CODEX_GATE_DEFAULT:-}" in
+        '') _chosen="$_default" ;;
+        low|medium|high) _chosen="$GSTACK_CODEX_GATE_DEFAULT" ;;
+        *) echo 'CODEX_EFFORT: invalid routed gate default; no Codex call was made.' >&2; return 1 ;;
+      esac
+      _source="gate default"
+    fi
   fi
   case "$_chosen" in
     minimal|low|medium|high|xhigh|max|ultra) ;;
@@ -1017,8 +1157,41 @@ _gstack_codex_effort_check() {
       return 1
       ;;
   esac
+  # Fork hardening applies to the effective upstream choice, including env/config.
+  local _reason="${GSTACK_CODEX_EFFORT_REASON:-}" _record_source
+  case "$_source" in '/codex --effort') _record_source=request ;; 'env '*) _record_source=env ;; 'config '*) _record_source=config ;; *) _record_source=default; [ -z "${GSTACK_CODEX_GATE_DEFAULT:-}" ] || _record_source=routed ;; esac
+  [ -z "${_GSTACK_CODEX_EFFORT_PIN:-}" ] || _record_source=default
+  case "$_chosen" in
+    xhigh|ultra)
+      if [ "${_GSTACK_CODEX_RECORD_EFFORT:-0}" = 1 ] && [ -z "$(printf '%s' "$_reason" | tr -d '[:space:]')" ]; then
+        echo "CODEX_EFFORT: '$_chosen' requires an explicit user override with GSTACK_CODEX_EFFORT_REASON; no Codex call was made." >&2
+        return 1
+      fi
+      _record_source=user-override ;;
+  esac
+  if [ "${_GSTACK_CODEX_RECORD_EFFORT:-0}" = 1 ]; then
+    local _record _deferred=""
+    # ONE bun process builds the metadata, writes the receipt (when asked) and
+    # prints the gate record: this runs inside the dispatch's shared deadline,
+    # and each extra process start was charged to the Codex call.
+    _record=$(bun --no-env-file --config="${GSTACK_BUN_CONFIG:-/dev/null}" --tsconfig-override="${GSTACK_BUN_CONFIG:-/dev/null}" -e 'const [effort,effort_source,effort_reason,receipt]=process.argv.slice(1); const m={effort,effort_source,effort_reason}; if(receipt) require("fs").writeFileSync(receipt,JSON.stringify(m)+"\n",{mode:0o600,flag:"wx"}); process.stdout.write(JSON.stringify({...m,record_type:"gate",run_id:process.env.GSTACK_RUN_ID || "effort-"+process.pid+"-"+Date.now(),skill:"codex",gate:"codex-effort-decision",trigger:"send",decision:"resolved"}))' "$_chosen" "$_record_source" "$_reason" "${GSTACK_CODEX_EFFORT_RECEIPT:-}") || return 1
+    # An ordinary effort's record is best-effort, so run-with-timeout logs it
+    # BESIDE the dispatch (gstack-gate-log starts about a dozen processes) and
+    # waits for it before returning; it comes back as a second output line, so
+    # the dispatch creates no extra temp file. A user override must be logged
+    # before any call, so it stays synchronous and refuses when it cannot be.
+    if [ "$_record_source" != user-override ] && [ "${_GSTACK_CODEX_EFFORT_DEFER:-0}" = 1 ]; then
+      _deferred="$_record"
+    elif ! "$_GSTACK_CODEX_BIN/gstack-gate-log" "$_record" --context-out "${GSTACK_CODEX_EFFORT_RECEIPT:+$GSTACK_CODEX_EFFORT_RECEIPT.gate-context}" >/dev/null 2>&1; then
+      if [ "$_record_source" = user-override ]; then
+        echo 'CODEX_EFFORT: override could not be recorded; no Codex call was made.' >&2
+        return 1
+      fi
+    fi
+  fi
   [ "$_source" = "gate default" ] || echo "CODEX_EFFORT: $_chosen (source: $_source)" >&2
   printf 'CODEX_EFFORT: %s\n' "$_chosen"
+  [ -z "${_deferred:-}" ] || printf 'CODEX_EFFORT_RECORD: %s\n' "$_deferred"
 }
 
 # --- Executed subcommands ----------------------------------------------------
@@ -1234,7 +1407,8 @@ _gstack_codex_main() {
     select-model)
       _gstack_codex_role_args select "$@" || { _gstack_codex_usage >&2; return 64; }
       _gstack_codex_select_model "$_GSTACK_CODEX_ARG_KIND" "$_GSTACK_CODEX_ARG_MODEL" "$_GSTACK_CODEX_ARG_ROLE" || return 1
-      printf 'CODEX_SEL: %s\nCODEX_SEL_KIND: %s\nCODEX_SANDBOX: %s\n' "$_GSTACK_CODEX_SEL" "$_GSTACK_CODEX_SEL_KIND" "$_GSTACK_CODEX_SANDBOX" ;;
+      printf 'CODEX_SEL: %s\nCODEX_SEL_KIND: %s\nCODEX_SANDBOX: %s\n' "$_GSTACK_CODEX_SEL" "$_GSTACK_CODEX_SEL_KIND" "$_GSTACK_CODEX_SANDBOX"
+      [ -z "${GSTACK_CODEX_VOICE:-}" ] || printf 'CODEX_SOURCE: %s\nCODEX_ROUTE_EFFORT: %s\n' "$_GSTACK_CODEX_SEL_SRC" "$_GSTACK_CODEX_ROUTE_EFFORT" ;;
     check-effort)
       { [ "$#" -eq 1 ] || { [ "$#" -eq 3 ] && [ "$2" = "--request" ]; }; } || { _gstack_codex_usage >&2; return 64; }
       _gstack_codex_effort_check "$1" "${3:-}"
@@ -1276,7 +1450,8 @@ _gstack_codex_main() {
       _gstack_codex_role_ready "$_GSTACK_CODEX_ARG_KIND" "$_GSTACK_CODEX_ARG_CWD" "$_GSTACK_CODEX_ARG_MODEL" "$_GSTACK_CODEX_USER_INVOKED" >&2
       _rc=$?
       [ "$_rc" -eq 0 ] || return "$_rc"
-      printf 'CODEX_SEL: %s\nCODEX_SEL_KIND: %s\nCODEX_SANDBOX: %s\nCODEX_PROBE_STATE: %s\n' "$_GSTACK_CODEX_SEL" "$_GSTACK_CODEX_SEL_KIND" "$_GSTACK_CODEX_SANDBOX" "${_GSTACK_CODEX_PROBE_STATE:-ok}" ;;
+      printf 'CODEX_SEL: %s\nCODEX_SEL_KIND: %s\nCODEX_SANDBOX: %s\nCODEX_PROBE_STATE: %s\n' "$_GSTACK_CODEX_SEL" "$_GSTACK_CODEX_SEL_KIND" "$_GSTACK_CODEX_SANDBOX" "${_GSTACK_CODEX_PROBE_STATE:-ok}"
+      [ -z "${GSTACK_CODEX_VOICE:-}" ] || printf 'CODEX_SOURCE: %s\nCODEX_ROUTE_EFFORT: %s\n' "$_GSTACK_CODEX_SEL_SRC" "$_GSTACK_CODEX_ROUTE_EFFORT" ;;
     check-version) [ "$#" -eq 0 ] || { _gstack_codex_usage >&2; return 64; }; _gstack_codex_version_check >&2; return 0 ;;
     show-first-use-notice) [ "$#" -eq 0 ] || { _gstack_codex_usage >&2; return 64; }; _gstack_codex_first_use_notice; return 0 ;;
     run-with-timeout)
@@ -1296,12 +1471,40 @@ _gstack_codex_main() {
       [ "$#" -ge 2 ] || { _gstack_codex_usage >&2; return 64; }
       if [ -n "$_GSTACK_CODEX_EFFORT_DEFAULT" ] && [ "${2##*/}" != "codex" ]; then _gstack_codex_usage >&2; return 64; fi
       _gstack_codex_consent "$_GSTACK_CODEX_USER_INVOKED" || return 3
-      if [ -n "$_GSTACK_CODEX_EFFORT_DEFAULT" ]; then
+      # /spec supplies a fixed CLI effort rather than --effort. Validate and
+      # record that final value too, ignoring ambient effort settings only for
+      # an explicitly pinned command. All ordinary gates use precedence above.
+      _GSTACK_CODEX_EFFORT_PIN=""
+      if [ -z "$_GSTACK_CODEX_EFFORT_DEFAULT" ] && [ "${2##*/}" = codex ]; then
+        local _arg _config_next=0
+        for _arg in "$@"; do
+          if [ "$_config_next" = 1 ]; then
+            case "$_arg" in model_reasoning_effort=*) _GSTACK_CODEX_EFFORT_PIN="${_arg#model_reasoning_effort=}"; _GSTACK_CODEX_EFFORT_PIN="${_GSTACK_CODEX_EFFORT_PIN//\"/}" ;; esac
+          fi
+          _config_next=0
+          [ "$_arg" != -c ] || _config_next=1
+        done
+      fi
+      local _effort_record="" _effort_log_pid=""
+      if [ -n "$_GSTACK_CODEX_EFFORT_DEFAULT" ] || [ -n "$_GSTACK_CODEX_EFFORT_PIN" ]; then
         _rc=0
-        _GSTACK_CODEX_EFFORT_LINE=$(_gstack_codex_effort_check "$_GSTACK_CODEX_EFFORT_DEFAULT" "$_GSTACK_CODEX_EFFORT_REQUEST") || _rc=$?
+        _GSTACK_CODEX_RECORD_EFFORT=1
+        # The effort check runs in a subshell, so an ordinary record comes back
+        # as its second line, never through a temp file (dispatch temp files
+        # are counted by run-in-background-guidance.test.ts).
+        _GSTACK_CODEX_EFFORT_DEFER=1
+        _GSTACK_CODEX_EFFORT_LINE=$(_gstack_codex_effort_check "${_GSTACK_CODEX_EFFORT_DEFAULT:-$_GSTACK_CODEX_EFFORT_PIN}" "$_GSTACK_CODEX_EFFORT_REQUEST") || _rc=$?
+        _GSTACK_CODEX_EFFORT_DEFER=0
+        case "$_GSTACK_CODEX_EFFORT_LINE" in
+          *"
+CODEX_EFFORT_RECORD: "*) _effort_record="${_GSTACK_CODEX_EFFORT_LINE#*
+CODEX_EFFORT_RECORD: }" ;;
+        esac
+        _GSTACK_CODEX_EFFORT_LINE="${_GSTACK_CODEX_EFFORT_LINE%%
+*}"
         [ "$_rc" -eq 64 ] && { _gstack_codex_usage >&2; return 64; }
         [ "$_rc" -eq 0 ] || return "$_rc"
-        set -- "$@" -c "model_reasoning_effort=\"${_GSTACK_CODEX_EFFORT_LINE#CODEX_EFFORT: }\""
+        [ -z "$_GSTACK_CODEX_EFFORT_DEFAULT" ] || set -- "$@" -c "model_reasoning_effort=\"${_GSTACK_CODEX_EFFORT_LINE#CODEX_EFFORT: }\""
       fi
       if [ "${2##*/}" = "codex" ]; then
         _GSTACK_CODEX_CAT_SECS="$1"
@@ -1321,7 +1524,15 @@ _gstack_codex_main() {
           set -- "$_GSTACK_CODEX_CAT_SECS" "$_GSTACK_CODEX_CAT_BIN" "$@"
         fi
       fi
-      _gstack_codex_timeout_wrapper "$@" ;;
+      if [ -n "$_effort_record" ]; then
+        "$_GSTACK_CODEX_BIN/gstack-gate-log" "$_effort_record" --context-out "${GSTACK_CODEX_EFFORT_RECEIPT:+$GSTACK_CODEX_EFFORT_RECEIPT.gate-context}" </dev/null >/dev/null 2>&1 &
+        _effort_log_pid=$!
+      fi
+      _rc=0
+      _gstack_codex_timeout_wrapper "$@" || _rc=$?
+      # The record lands before the probe returns, whatever the dispatch did.
+      [ -z "$_effort_log_pid" ] || wait "$_effort_log_pid" 2>/dev/null || true
+      return "$_rc" ;;
     log-event) [ "$#" -ge 1 ] && _gstack_codex_log_event "$@" >/dev/null 2>&1; return 0 ;;
     log-hang) _gstack_codex_log_hang "$@" >/dev/null 2>&1; return 0 ;;
     *) _gstack_codex_usage >&2; return 64 ;;
