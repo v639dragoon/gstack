@@ -214,6 +214,8 @@ export function checkLoop(s: LoopSections): LoopCheck {
  */
 export const MODEL_GENERATIONS_SINCE = '2026-11-21';
 export type ModelRole = 'arm' | 'judge' | 'reader' | 'simulator';
+/** Fork: the older models dohma still runs in production. Today's product model is the control arm of a swap A/B, so as an arm they stay allowed; in every other role they are refused. */
+const PRODUCTION_ARMS = /(?:^|[^a-z0-9])(?:claude-(?:opus|sonnet)-5[.-]5|gpt-6(?:\.2)?-sol)(?![a-z0-9])/i;
 export interface ModelUse { model: string; role: ModelRole; loadout?: string }
 /** What dry-run and pilot start read from `--prereg <file>`: its `## Models` lines and `frozen:` date, so a vendor-default line and a freeze date count there as in prereg --check. */
 export interface PlanModels { file: string; frozen: string | null; models: string[] | null }
@@ -239,6 +241,7 @@ export function checkModelGenerations(o: { arms: string[]; judge?: string | null
   const word = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   const refused: ModelGenerationCheck['refused'] = [];
   for (const use of uses) {
+    if (use.role === 'arm' && PRODUCTION_ARMS.test(use.model)) continue;
     const replacement = currentReplacement(use.model, o.frozen);
     if (!replacement) continue;
     const exception = use.role === 'arm' && use.loadout ? exceptions.find(e => bare(e.model) === bare(use.model) && word(e.system).startsWith(word(use.loadout!)) && word(use.loadout!) !== '') : undefined;

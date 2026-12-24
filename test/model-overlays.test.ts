@@ -9,7 +9,7 @@ import * as path from 'path';
 import type { TemplateContext } from '../scripts/resolvers/types';
 import { HOST_PATHS } from '../scripts/resolvers/types';
 import { generateModelOverlay } from '../scripts/resolvers/model-overlay';
-import { resolveClaudeOverlay, resolveModel, validateModel, type Model } from '../scripts/models';
+import { isSolProfileModel, resolveClaudeOverlay, resolveModel, validateModel, type Model } from '../scripts/models';
 import { CLAUDE_JUDGE_EVAL_MODEL } from '../lib/eval-model';
 import { readOverlay } from '../scripts/resolvers/model-overlay';
 import { generateCompletenessSection } from '../scripts/resolvers/preamble/generate-completeness-section';
@@ -82,10 +82,38 @@ function ctx(model: TemplateContext['model']): TemplateContext {
 describe('GPT-5.6 Sol model profile', () => {
   test('only the exact Sol ID selects the Sol profile', () => {
     expect(resolveModel('gpt-5.6-sol')).toBe('gpt-5.6-sol');
+    expect(resolveModel('gpt-6-sol')).toBe('gpt-6-sol');
+    expect(resolveModel('gpt-6.1-sol')).toBe('gpt-6.1-sol');
+    expect(isSolProfileModel('gpt-5.6-sol')).toBe(true);
+    expect(isSolProfileModel('gpt-6-sol')).toBe(true);
+    expect(isSolProfileModel('gpt-6.1-sol')).toBe(true);
     expect(resolveModel('gpt-5.6-terra')).toBe('gpt');
     expect(resolveModel('gpt-5.6-luna')).toBe('gpt');
     expect(resolveModel('gpt-5.6-sol-preview')).toBe('gpt');
+    expect(resolveModel('gpt-6-sol-2026-09-01')).toBe('gpt');
+    expect(resolveModel('gpt-6.1-sol-2026-09-01')).toBe('gpt');
+    expect(isSolProfileModel('gpt-6.1-sol-2026-09-01')).toBe(false);
+    expect(resolveModel('gpt-6-luna')).toBe('gpt');
+    expect(resolveModel('gpt-6-terra')).toBe('gpt');
+    expect(resolveModel('gpt-6-astra')).toBe('gpt-6-astra');
+    expect(isSolProfileModel('gpt-6-sol-2026-09-01')).toBe(false);
+    expect(isSolProfileModel('gpt-6-luna')).toBe(false);
+    expect(isSolProfileModel(undefined)).toBe(false);
     expect(resolveModel('gpt-5.7')).toBe('gpt');
+  });
+
+  test('GPT-6.2 Sol uses the shared Sol overlay and completeness guidance only for the exact ID', () => {
+    const model = resolveModel('gpt-6.2-sol');
+    expect(model).toBe('gpt-6.2-sol');
+    expect(isSolProfileModel(model!)).toBe(true);
+    expect(generateModelOverlay(ctx(model!))).toBe(
+      generateModelOverlay(ctx('gpt-5.6-sol')).replaceAll('gpt-5.6-sol', 'gpt-6.2-sol'),
+    );
+    expect(generateCompletenessSection(ctx(model!))).toBe(generateCompletenessSection(ctx('gpt-5.6-sol')));
+    const snapshot = resolveModel('gpt-6.2-sol-2026-11-20');
+    expect(snapshot).toBe('gpt');
+    expect(isSolProfileModel('gpt-6.2-sol-2026-11-20')).toBe(false);
+    expect(generateModelOverlay(ctx(snapshot!))).toBe(generateModelOverlay(ctx('gpt')));
   });
 
   test('standalone overlay does not inherit generic GPT completion bias', () => {
@@ -104,6 +132,31 @@ describe('GPT-5.6 Sol model profile', () => {
     expect(out).toContain('Never use this patch to skip a concrete requirement');
   });
 
+  test('GPT-6 Sol uses the shared Sol overlay with its own model heading', () => {
+    const out = generateModelOverlay(ctx('gpt-6-sol'));
+    expect(out).toStartWith('## Model-Specific Behavioral Patch (gpt-6-sol)');
+    expect(out).toContain('The explicit task is the lake');
+    expect(out).toContain('one clean relevant verification pass');
+    expect(out).toContain('The following instructions disambiguate scope for the gpt-6-sol model.');
+    expect(out).toContain('Never use this patch to skip a concrete requirement');
+    expect(out).not.toContain('make your best judgment and proceed');
+  });
+
+  // The lake intro moved from a per-model render-time generator into
+  // bin/gstack-skill-start's one-time emission layer (token-reduction Phase 2).
+  // Sol's scope discipline is carried by the model overlay + completeness
+  // section (both still model-conditional and pinned here); the intro itself
+  // is a single display-once blurb emitted by the script.
+  test('GPT-6.1 Sol uses the shared Sol overlay with its own model heading', () => {
+    const out = generateModelOverlay(ctx('gpt-6.1-sol'));
+    expect(out).toStartWith('## Model-Specific Behavioral Patch (gpt-6.1-sol)');
+    expect(out).toContain('The explicit task is the lake');
+    expect(out).toContain('one clean relevant verification pass');
+    expect(out).toContain('The following instructions disambiguate scope for the gpt-6.1-sol model.');
+    expect(out).toContain('Never use this patch to skip a concrete requirement');
+    expect(out).not.toContain('make your best judgment and proceed');
+  });
+
   // The lake intro moved from a per-model render-time generator into
   // bin/gstack-skill-start's one-time emission layer (token-reduction Phase 2).
   // Sol's scope discipline is carried by the model overlay + completeness
@@ -116,6 +169,12 @@ describe('GPT-5.6 Sol model profile', () => {
     expect(completeness).toContain('all relevant in-scope edge cases');
   });
 
+  test('GPT-6 Sol gets the Sol completeness section', () => {
+    expect(generateCompletenessSection(ctx('gpt-6-sol'))).toBe(generateCompletenessSection(ctx('gpt-5.6-sol')));
+    expect(generateCompletenessSection(ctx('gpt-6-sol'))).toContain('Boil the Ocean Within Scope');
+    expect(generateCompletenessSection(ctx('gpt-6.1-sol'))).toBe(generateCompletenessSection(ctx('gpt-5.6-sol')));
+  });
+
   test('generic GPT copy remains unchanged', () => {
     const generic = generateModelOverlay(ctx('gpt'));
     const completeness = generateCompletenessSection(ctx('gpt'));
@@ -123,12 +182,21 @@ describe('GPT-5.6 Sol model profile', () => {
     expect(completeness).toContain('Complete coverage, minimal code.');
     expect(completeness).toContain('prefer the smaller diff');
     expectMentions(completeness, [['full coverage', 'requirement', 'error paths', 'no code beyond'], ['equal coverage', 'smaller diff'], ['no checks', 'impossible states'], ['unrelated', 'separate scope', 'never', 'gap']], 'default completeness section');
+    // D4 (round 2): the non-Sol preamble carries upstream's wording.
+    expect(completeness).toContain('Boil the Ocean');
+    expect(completeness).not.toContain('Boil the Ocean Within Scope');
+    for (const model of ['gpt-6-luna', 'gpt-6-sol-2026-09-01', 'gpt-6.1-sol-2026-09-01', 'gpt-6.1-luna']) {
+      expect(generateCompletenessSection(ctx(resolveModel(model)!))).toBe(completeness);
+      expect(generateModelOverlay(ctx(resolveModel(model)!))).toBe(generic);
+    }
   });
 
   test('terse mode still suppresses the completeness section for Sol', () => {
     // Terse short-circuits before the Sol branch — a check-order flip would
     // ship Sol completeness prose to terse users (a token regression).
     expect(generateCompletenessSection({ ...ctx('gpt-5.6-sol'), explainLevel: 'terse' })).toBe('');
+    expect(generateCompletenessSection({ ...ctx('gpt-6-sol'), explainLevel: 'terse' })).toBe('');
+    expect(generateCompletenessSection({ ...ctx('gpt-6.1-sol'), explainLevel: 'terse' })).toBe('');
   });
 });
 
@@ -169,6 +237,16 @@ describe('GPT-6 Astra model profile', () => {
     expect(resolveModel('gpt-6.3-astra')).toBe('gpt-6-astra');
     expect(resolveModel('gpt-6.3-astra-2026-12-11')).toBe('gpt-6-astra');
     expect(resolveModel('gpt-6.3-astra[1m]')).toBe('gpt-6-astra');
+  });
+
+  test.each(['gpt-6.2-astra', 'gpt-6.2-astra-2026-11-20'])('%s uses the shared Astra overlay', (id) => {
+    const model = resolveModel(id);
+    expect(model).toBe('gpt-6-astra');
+    expect(generateModelOverlay(ctx(model!))).toBe(generateModelOverlay(ctx('gpt-6-astra')));
+  });
+
+  test('GPT-6.3 Astra uses the shared Astra overlay', () => {
+    expect(resolveModel('gpt-6.3-astra')).toBe('gpt-6-astra');
   });
 
   test('overlay inherits generic GPT guidance', () => {
@@ -391,11 +469,13 @@ describe('model-routing-claude', () => {
     ['claude-sonnet-5', 'sonnet-5'],
     ['claude-sonnet-5-20260115', 'sonnet-5'],
     ['claude-sonnet-5-latest', 'sonnet-5'],
+    ['claude-sonnet-5-6', 'claude'],
     ['claude-sonnet-5-5', 'claude'],
     ['claude-sonnet-5-5-20261001', 'claude'],
     ['claude-sonnet-5-10', 'claude'],
     ['claude-sonnet-5-latest-20260101', 'claude'],
     ['claude-opus-5-5', 'claude'],
+    ['claude-opus-5-6', 'claude'],
     ['claude-fable-5', 'fable-5'],
     ['claude-fable-5-1', 'fable-5'],
   ] as Array<[string, Model]>)('%s routes to %s', (input, expected) => {

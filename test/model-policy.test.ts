@@ -98,6 +98,11 @@ describe('model catalog', () => {
     expect(source).not.toMatch(/process\.env|state-root|readFileSync|config\.yaml/);
   });
 
+  test('Codex frontier uses GPT-6.3 Astra', () => {
+    expect(CODEX_FRONTIER_MODEL).toBe('gpt-6.3-astra');
+    expect(catalogEntry('openai', 'frontier').model).toBe(CODEX_FRONTIER_MODEL);
+  });
+
   test('eval rulers and the no-role Codex pattern stay independent of the catalog', () => {
     expect(CLAUDE_CAPTURE_EVAL_MODEL).toBe('claude-opus-5-6');
     expect(CLAUDE_JUDGE_EVAL_MODEL).toBe('claude-fable-5-2');

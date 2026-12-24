@@ -862,7 +862,7 @@ function handleOn(args: string[], env: NodeJS.ProcessEnv): number {
       const created = initLabUnlocked(paths, { from: vals['--from'], host, skipSetup, isolatedClaude: isoClaude, launchFile }, env);
       return { headSha: created.headSha, initialized: true, setupRan: created.setupRan, isolatedCodex: created.isolatedCodex };
     }
-    if (vals['--from'] !== undefined) throw new LabError('LAB_ALREADY_EXISTS', `lab '${paths.name}' already exists; omit --from to activate or use 'gstack-lab run ${paths.name} --reload --from <src> -- <cmd>'`, EXIT.refused);
+    if (vals['--from'] !== undefined) throw new LabError('LAB_ALREADY_EXISTS', `lab '${paths.name}' already exists; omit --from for activation or use 'gstack-lab run ${paths.name} --reload --from <src> -- <cmd>'`, EXIT.refused);
     assertStandaloneLabRepo(paths.repoDir, env);
     ensurePushLock(paths.repoDir, env);
     const headSha = gitOrThrow(['rev-parse', 'HEAD'], 'LAB_GIT_FAILED', { cwd: paths.repoDir, env });

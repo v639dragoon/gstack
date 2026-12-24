@@ -10,6 +10,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { EXCLUDED_BILLING_CATEGORIES, PRICING, estimateCostUsd, hasPricing, pricingRow } from '../lib/pricing';
+import { checkModelGenerations } from '../lib/eval-plan-checks';
 import * as helperPricing from './helpers/pricing';
 import {
   PREREG_SECTIONS, checkPrereg, dryRun, formatEvalCalls, parseEvalCalls, pilotReport, preregTemplate, renderArms, renderDryRun, renderPilotReport, renderSpendTable,
@@ -24,6 +25,30 @@ const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-eval
 afterEach(() => { while (dirs.length) fs.rmSync(dirs.pop()!, { recursive: true, force: true }); });
 
 describe('lib/pricing', () => {
+  test('GPT-6.3 Astra is priced and GPT-6.2 Astra remains priced', () => {
+    expect(pricingRow('openai/gpt-6.3-astra')).toEqual({
+      input_per_mtok: 8, output_per_mtok: 40, cached_input_per_mtok: 0.40, cache_write_per_mtok: 10, as_of: '2026-12',
+    });
+    expect(hasPricing('gpt-6.2-astra')).toBe(true);
+  });
+
+  test('GPT-6.2 Astra and Sol use standard-tier pricing', () => {
+    expect(pricingRow('openai/gpt-6.2-astra')).toMatchObject({
+      input_per_mtok: 8, output_per_mtok: 40, cached_input_per_mtok: 0.40, as_of: '2026-11',
+    });
+    expect(pricingRow('openai/gpt-6.2-sol')).toMatchObject({
+      input_per_mtok: 2, output_per_mtok: 10, cached_input_per_mtok: 0.10, as_of: '2026-11',
+    });
+  });
+
+  test("a new eval may name dohma's production models as an arm, in every spelling, and as nothing else", () => {
+    const production = ['claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-6-sol', 'gpt-6.2-sol'];
+    const spelled = ['claude-opus-5-5#plain', 'claude-opus-5-5-20261007', 'openrouter/anthropic/claude-opus-5.5', 'bedrock/us.anthropic.claude-sonnet-5-5-v1:0', 'openai/gpt-6.2-sol', 'gpt-6.2-sol-2026-11-21'];
+    expect(checkModelGenerations({ arms: [...production, ...spelled], frozen: '2026-12-24' }).refused).toEqual([]);
+    for (const judge of production) expect(checkModelGenerations({ arms: [], judge, frozen: '2026-12-24' }).refused, judge).toHaveLength(1);
+    for (const arm of ['claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-5', 'gpt-6.1-sol', 'gpt-6.2-astra']) expect(checkModelGenerations({ arms: [arm], frozen: '2026-12-24' }).refused, arm).toHaveLength(1);
+  });
+
   test('the helper re-exports the lib table unchanged and documents the excluded billing categories', () => {
     expect(helperPricing.PRICING).toBe(PRICING);
     expect(helperPricing.estimateCostUsd).toBe(estimateCostUsd);
@@ -42,6 +67,20 @@ describe('lib/pricing', () => {
 
   test('the default eval-arms tier (smart) is priced out of the box', () => {
     for (const model of ['claude-opus-5-6', 'claude-opus-5-5', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']) expect(hasPricing(model)).toBe(true);
+  });
+
+  test('Claude Opus 5.6 is priced and Opus 5.5 remains priced', () => {
+    expect(pricingRow('anthropic/claude-opus-5-6')).toEqual({
+      input_per_mtok: 4, output_per_mtok: 20, cached_input_per_mtok: 0.20, as_of: '2026-12',
+    });
+    expect(hasPricing('claude-opus-5-5')).toBe(true);
+  });
+
+  test('Claude Sonnet 5.6 is priced and Sonnet 5.5 remains priced', () => {
+    expect(pricingRow('anthropic/claude-sonnet-5-6')).toEqual({
+      input_per_mtok: 2, output_per_mtok: 10, cached_input_per_mtok: 0.10, as_of: '2026-12',
+    });
+    expect(hasPricing('claude-sonnet-5-5')).toBe(true);
   });
 
   test('claude-haiku-5-5, gpt-6-luna, gemini-4-argon, gemini-4-neon, gemini-4-carbon and third-family calibration models are priced', () => {
@@ -540,24 +579,24 @@ describe('price-gate: binding, pricing and the receipt (bin, simulated Capy host
   test('a call row on a historical model writes no receipt, a vendor\'s official judge included; --prereg keeps the models an already frozen plan names', () => {
     const { repo, head } = scratchRepo(host.env);
     const out = path.join(host.base, 'receipts');
-    const rows = [{ ...twoRows[0]!, model: 'anthropic/claude-opus-5-5' }, { ...twoRows[1]!, model: 'gpt-4o' }];
+    const rows = [{ ...twoRows[0]!, model: 'anthropic/claude-fable-5-1' }, { ...twoRows[1]!, model: 'gpt-4o' }];
     const file = writePlan(repo, { gate: GATE, head, inputs: [], preconditions: [], rows });
     const prereg = path.join(host.base, 'prereg.md');
     const gate = (...args: string[]) => runGate(host, repo, ['--plan-file', file, '--gate', GATE, '--out', out, ...args]);
     const fresh = gate();
     expect(fresh.code).toBe(1);
-    expect(fresh.out).toContain('MODEL_GENERATION: refused anthropic/claude-opus-5-5 role=arm replacement=claude-opus-5-6');
+    expect(fresh.out).toContain('MODEL_GENERATION: refused anthropic/claude-fable-5-1 role=arm replacement=claude-fable-5-2');
     expect(fresh.out).toContain('MODEL_GENERATION: refused gpt-4o role=judge replacement=gpt-6.3-astra');
     expect(fresh.err).toContain('(EVAL_MODEL_OLD_GENERATION)');
-    fs.writeFileSync(prereg, 'frozen: 2026-12-23\n\n## Arms\n- claude-opus-5-5 default\n\n## Scoring\njudge: gpt-4o\n');
+    fs.writeFileSync(prereg, 'frozen: 2026-12-23\n\n## Arms\n- claude-fable-5-1 default\n\n## Scoring\njudge: gpt-4o\n');
     expect(gate('--prereg', prereg).code).toBe(1);
-    fs.writeFileSync(prereg, 'frozen: 2026-12-01\n\n## Arms\n- claude-opus-5-5 default\n\n## Scoring\njudge: gpt-4o-mini\n');
+    fs.writeFileSync(prereg, 'frozen: 2026-12-01\n\n## Arms\n- claude-fable-5-1 default\n\n## Scoring\njudge: gpt-4o-mini\n');
     const partly = gate('--prereg', prereg);
     expect(partly.code).toBe(1);
-    expect(partly.out).not.toContain('refused anthropic/claude-opus-5-5');
+    expect(partly.out).not.toContain('refused anthropic/claude-fable-5-1');
     expect(partly.out).toContain('refused gpt-4o role=judge');
     expect(fs.existsSync(out)).toBe(false);
-    fs.writeFileSync(prereg, 'frozen: 2026-12-01\n\n## Arms\n- claude-opus-5-5 default\n\n## Scoring\njudge: gpt-4o\n');
+    fs.writeFileSync(prereg, 'frozen: 2026-12-01\n\n## Arms\n- claude-fable-5-1 default\n\n## Scoring\njudge: gpt-4o\n');
     const kept = gate('--prereg', prereg);
     expect(kept.code, kept.err).toBe(0);
     expect(fs.readdirSync(out).length).toBe(1);

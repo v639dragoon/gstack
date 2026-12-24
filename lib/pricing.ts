@@ -63,6 +63,23 @@ export const EXCLUDED_BILLING_CATEGORIES: readonly string[] = Object.freeze([
 ]);
 
 export const PRICING: Record<string, ModelPricing> = {
+  // https://developers.openai.com/api/docs/pricing (read 2026-10-21; standard tier, short context)
+  'gpt-6-sol':          { input_per_mtok: 2.00,  output_per_mtok: 10.00, cached_input_per_mtok: 0.20, superseded_by: evalFrontier('openai/frontier'), as_of: '2026-10' },
+  // https://developers.openai.com/api/docs/models/gpt-5.6-terra (fetched 2026-11-05; dohma local row)
+  'gpt-5.6-terra':      { input_per_mtok: 2.00,  output_per_mtok: 12.00, cached_input_per_mtok: 0.20, as_of: '2026-11' },
+  // https://developers.openai.com/api/docs/pricing (fetched 2026-11-23; dohma local rows, standard tier; gpt-5.5 at <272K context).
+  // No superseded_by: neither has an API shutdown date, and both are dohma production pins (the control arm of a swap A/B).
+  'gpt-5.6-sol':        { input_per_mtok: 4.00,  output_per_mtok: 20.00, cached_input_per_mtok: 0.40, as_of: '2026-11' },
+  'gpt-5.5':            { input_per_mtok: 5.00,  output_per_mtok: 30.00, cached_input_per_mtok: 0.50, as_of: '2026-11' },
+  'gpt-6.1-terra':      { input_per_mtok: 1.00,  output_per_mtok: 5.00,  cached_input_per_mtok: 0.05, as_of: '2026-11' },
+  'gpt-5.6-luna':       { input_per_mtok: 0.20,  output_per_mtok: 1.20,  cached_input_per_mtok: 0.02, as_of: '2026-11' },
+  // https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst (fetched 2026-11-05; dohma local rows).
+  // Image models: input priced at the IMAGE-input rate ($8; text input is $5), output = image output tokens.
+  'gpt-image-2.5-sunburst': { input_per_mtok: 8.00, output_per_mtok: 30.00, cached_input_per_mtok: 2.00, as_of: '2026-11' },
+  'gpt-image-2.6-sunburst': { input_per_mtok: 8.00, output_per_mtok: 30.00, cached_input_per_mtok: 2.00, as_of: '2026-11' },
+  // https://aistudio.google.com/learn/nano-banana-3-developer-guide (read 2026-12-18; dohma local row, paid tier, interactive).
+  // Image model: input $1.50; text and thinking output $7.50; image output $30.00. Output priced at the image rate (the higher).
+  'gemini-nano-banana-3': { input_per_mtok: 1.50, output_per_mtok: 30.00, as_of: '2026-12' },
   // Claude (Anthropic)
   // https://platform.claude.com/docs/en/models/fable-5-2/overview#pricing (fetched 2026-11-24)
   'claude-fable-5-2':  { input_per_mtok: 8.00,  output_per_mtok: 40.00, cached_input_per_mtok: 0.20, as_of: '2026-11' },
