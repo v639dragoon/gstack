@@ -25,6 +25,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { spawnSync } from 'child_process';
 import { slugCacheFile } from '../lib/bin-context';
+import { ROUTINE_REMINDER } from '../lib/routine-question';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const HOOK = path.join(ROOT, 'hosts', 'claude', 'hooks', 'question-preference-hook');
@@ -843,6 +844,100 @@ describe('Conductor spawned deny (#2733)', () => {
 // ----------------------------------------------------------------------
 // Auto-decided event logging (since PostToolUse never fires on deny)
 // ----------------------------------------------------------------------
+
+// ----------------------------------------------------------------------
+// By type: ship-review-routine (lib/routine-question.ts)
+// ----------------------------------------------------------------------
+
+describe('routine ship and review cards come back once with the rule', () => {
+  const ROUTINE = 'ship-review-routine';
+  const fixCard = (over: object = {}) => ({
+    header: 'Codex gate',
+    question: 'The review found one bug in the sheet loader. Fix it before the PR? <gstack-qid:ship-codex-structured-gate>',
+    options: [{ label: 'A) Fix it now (recommended)', description: 'Fix it with a test, then open the PR.' }, { label: 'B) Ship it named' }],
+    ...over,
+  });
+  const ask = (questions: object[], over: object = {}, env?: Record<string, string>) =>
+    runHook({ session_id: 's-routine', tool_name: 'AskUserQuestion', tool_use_id: 'tu-r', tool_input: { questions }, ...over }, undefined, env);
+  const expectReminded = (r: { parsed: any }) => {
+    expect(r.parsed?.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expect(r.parsed.hookSpecificOutput.permissionDecisionReason).toBe(ROUTINE_REMINDER);
+  };
+  const reminder = () => path.join(stateRoot, 'sessions', 's-routine', 'routine-reminder');
+
+  test('off until the preference is set', () => {
+    expectPassThrough(ask([fixCard()]));
+    writeProjectPref(ROUTINE, 'always-ask');
+    expectPassThrough(ask([fixCard()]));
+  });
+
+  test('one reminder, then the card goes out; the next card gets its own', () => {
+    writeProjectPref(ROUTINE, 'never-ask');
+    expectReminded(ask([fixCard()]));
+    expectPassThrough(ask([fixCard()]));
+    expectReminded(ask([fixCard()]));
+  });
+
+  test('a second try goes out even when the session reworded it', () => {
+    writeProjectPref(ROUTINE, 'never-ask');
+    expectReminded(ask([fixCard()]));
+    expectPassThrough(ask([fixCard({ question: 'This one changes what customers read. Fix it, or ship it named? The review found it.' })]));
+  });
+
+  test('an old reminder the session took does not let a later card skip its own', () => {
+    writeProjectPref(ROUTINE, 'never-ask');
+    expectReminded(ask([fixCard()]));
+    const old = new Date(Date.now() - 6 * 60 * 1000);
+    fs.utimesSync(reminder(), old, old);
+    expectReminded(ask([fixCard()]));
+  });
+
+  test('it answers nothing: no auto-decided event and no marker', () => {
+    writeProjectPref(ROUTINE, 'never-ask');
+    expectReminded(ask([fixCard()]));
+    expect(autoDecidedEvents()).toEqual([]);
+    expect(fs.existsSync(path.join(stateRoot, 'sessions', 's-routine', '.auto-decided-tu-r'))).toBe(false);
+  });
+
+  test('a card with no marker counts', () => {
+    writeProjectPref(ROUTINE, 'never-ask');
+    expectReminded(ask([fixCard({ question: 'The review found one bug. Fix it before the PR?' })]));
+  });
+
+  test('the global preference works, and a project always-ask overrides it', () => {
+    writeGlobalPref(ROUTINE, 'never-ask');
+    expectReminded(ask([fixCard()]));
+    writeProjectPref(ROUTINE, 'always-ask');
+    expectPassThrough(ask([fixCard()], { session_id: 's-two' }));
+  });
+
+  test("always-ask on the question's own id, a one-way id, and multi-select go straight out", () => {
+    writeProjectPref(ROUTINE, 'never-ask');
+    expectPassThrough(ask([fixCard({ question: 'One bug. Fix it? <gstack-qid:ship-test-failure-triage>' })]));
+    expectPassThrough(ask([fixCard({ multiSelect: true })]));
+    writeProjectPref('ship-codex-structured-gate', 'always-ask');
+    expectPassThrough(ask([fixCard()]));
+  });
+
+  test('one question that is not routine sends the whole card', () => {
+    writeProjectPref(ROUTINE, 'never-ask');
+    expectPassThrough(ask([fixCard(), fixCard({ options: [{ label: 'A) Ship it named (recommended)' }, { label: 'B) Fix it now' }] })]));
+  });
+
+  test('no session id, or state it cannot write, sends the card', () => {
+    writeProjectPref(ROUTINE, 'never-ask');
+    expectPassThrough(ask([fixCard()], { session_id: undefined }));
+    fs.writeFileSync(path.join(stateRoot, 'sessions'), 'a file where the folder goes');
+    expectPassThrough(ask([fixCard()]));
+    expect(fs.readFileSync(path.join(stateRoot, 'hook-errors.log'), 'utf-8')).toContain('routine reminder not recorded');
+  });
+
+  test('in Conductor: the reminder first, then the prose redirect', () => {
+    writeProjectPref(ROUTINE, 'never-ask');
+    expectReminded(ask([fixCard()], {}, { CONDUCTOR_PORT: '1' }));
+    expect(ask([fixCard()], {}, { CONDUCTOR_PORT: '1' }).parsed.hookSpecificOutput.permissionDecisionReason).toContain('[conductor]');
+  });
+});
 
 describe('auto-decided event tagging', () => {
   test('logs source=auto-decided event when enforcing', () => {
