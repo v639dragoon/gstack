@@ -403,6 +403,10 @@ export interface BinAsyncOptions {
   parentGuard?: boolean;
   maxBytes?: number;
   graceMs?: number;
+  /** Added to this process's environment for the child. */
+  env?: Record<string, string>;
+  /** Aborting stops the child's whole tree: SIGTERM, up to graceMs for every process in it to end on its own, then SIGKILL. */
+  signal?: AbortSignal;
 }
 
 /** A sibling bin run without blocking, detached under parentGuard and PID-tree reaped otherwise so timeouts and cancellation leave no orphans. */
@@ -416,7 +420,7 @@ export function binAsync(cwd: string, name: string, args: string[], timeout = 3_
   return new Promise(resolve => {
     const child = spawn(inv.cmd, inv.argv, {
       cwd,
-      env: opts.parentGuard ? { ...process.env, GSTACK_PARENT_GUARD: String(process.pid) } : process.env,
+      env: opts.parentGuard || opts.env ? { ...process.env, ...opts.env, ...(opts.parentGuard ? { GSTACK_PARENT_GUARD: String(process.pid) } : {}) } : process.env,
       stdio: [opts.parentGuard ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       detached,
       windowsHide: true,
@@ -429,17 +433,27 @@ export function binAsync(cwd: string, name: string, args: string[], timeout = 3_
     child.stderr?.on('data', d => err.push(d));
     let settled = false;
     let timedOut = false;
+    let stopped = false;
     let killed: KilledTargets = { pids: new Set(), groups: new Set() };
     let escalate: ReturnType<typeof setTimeout> | null = null;
-    const finish = (status: number | null, errorMsg?: string) => {
+    const onAbort = () => {
+      if (settled || stopped || timedOut || !child.pid) return;
+      stopped = true;
+      killed = signalShipChild(child.pid, detached, 'SIGTERM');
+      escalate = setTimeout(() => { if (child.pid) killed = signalShipChild(child.pid, detached, 'SIGKILL', killed); }, graceMs);
+    };
+    const finish = async (status: number | null, errorMsg?: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+      // The direct child can end long before its own children have: a stopped tree gets the rest of its grace period first.
+      if (stopped) await waitWhileAlive(graceMs, () => targetsAlive(detached, killed));
       if (escalate) clearTimeout(escalate);
       child.stdin?.destroy();
       if (child.pid) untrackShipChild(child.pid);
       if (SHIP_SHUTTING_DOWN) return;
-      if (child.pid && timedOut) reapSurviving(detached, killed, child.pid);
+      if (child.pid && (timedOut || stopped)) reapSurviving(detached, killed, child.pid);
       const stderrText = errorMsg ? [errorMsg, err.text()].filter(Boolean).join('\n') : err.text();
       resolve({ status, stdout: out.text(), stderr: stderrText, ...(timedOut ? { timedOut: true } : {}) });
     };
@@ -453,6 +467,8 @@ export function binAsync(cwd: string, name: string, args: string[], timeout = 3_
     }, timeout);
     child.on('error', e => finish(null, e.message));
     child.on('close', status => finish(status));
+    if (opts.signal?.aborted) onAbort();
+    else opts.signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -728,13 +744,18 @@ export async function runLanes(cwd: string, list: { label: string; command: stri
       const carry = carries[i];
       if (carry && done(carry)) { out[i] = carry; continue; }
       const r = await binAsync(cwd, 'gstack-evidence', ['run', ...(opts.reuse === false ? [] : ['--reuse']), '--label', l.label, '--', l.command], opts.timeoutMs);
-      const rec = /gstack-evidence: recorded label=\S+ exit=(\S+) tests_ran=(\S+) log=(\S+)/.exec(r.stderr);
-      const reused = /gstack-evidence: reused label=\S+ tree=\S+ from=(\S+)/.exec(r.stderr)?.[1];
-      out[i] = { label: l.label, exit: r.status, testsRan: rec?.[2] ?? 'unknown', log: rec?.[3] ?? '-', ...(reused ? { reused } : {}), ...(carry?.carryNone ? { carryNone: carry.carryNone } : {}) };
+      out[i] = { ...laneResult(l, r), ...(carry?.carryNone ? { carryNone: carry.carryNone } : {}) };
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, list.length)) }, worker));
   return out;
+}
+
+/** What a `gstack-evidence run` of one lane came to, from its exit code and its record line. */
+export function laneResult(l: { label: string }, r: Run): LaneResult {
+  const rec = /gstack-evidence: recorded label=\S+ exit=(\S+) tests_ran=(\S+) log=(\S+)/.exec(r.stderr);
+  const reused = /gstack-evidence: reused label=\S+ tree=\S+ from=(\S+)/.exec(r.stderr)?.[1];
+  return { label: l.label, exit: r.status, testsRan: rec?.[2] ?? 'unknown', log: rec?.[3] ?? '-', ...(reused ? { reused } : {}) };
 }
 
 /** Step 5's lane verdict: a lane passes on its runner count, never exit 0 alone; a carried lane names its CI runs. */

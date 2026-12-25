@@ -1350,6 +1350,31 @@ selection; a changed key reruns that file, and a plan gap prevents all reuse.
 Old records without that field run everything. Use `--no-prior-reuse` to opt out.
 
 <a id="ci-carry"></a>
+### Head start lanes
+
+`gstack-ship-preflight` runs Step 5's lanes after the pregate. A lane whose heavy work happens on another machine can start with
+the pregate instead, so the ship waits for the longer of the two and not for their sum. The repository opts in per command, in
+`package.json`:
+
+```json
+"gstack": { "headStartLanes": ["npm run test:local"] }
+```
+
+The entry must match the `--lane` command byte for byte. It is read from the checkout, not from the base: it moves only when the
+lane starts, so it cannot loosen a check. Lanes run one at a time (`--lanes serial`, or 4 or fewer cores) and a base that maps lanes
+in `ship_lanes_from` never use it.
+
+- The command runs with `GSTACK_PREGATE_OVERLAP=1`, the `overlap_runners` contract: it puts no heavy work on this machine, and exits
+  75 (nothing ran) when it would have to. The lane then runs after the pregate, without the variable. Every other non-zero exit is
+  the lane's verdict and is never retried.
+- A pass counts when the lane is asked for again after the pregate and `gstack-evidence run --reuse` finds a counted pass at the
+  working tree as it is then. Without one the lane runs again.
+- The lane's closing fingerprint waits for the pregate to end (`gstack-evidence run --settle <file>`), because a browser test server
+  can have a tracked file rewritten until it stops. An edit still there at the end voids the pass, as it always did.
+- A pregate that fails or runs out of time stops the lane: SIGTERM, then up to 20 s to hand back a rented machine.
+
+`HEAD_START:` lines say which of these happened.
+
 ### CI carry: pregate and /gstack-ship use CI's run instead of running again (GSTA-258)
 
 CI is the one full test run. When a verified run already passed at the exact

@@ -3,7 +3,7 @@
  * gstack-evidence — verification-evidence ledger: the mechanical arm of /ship's
  * IRON LAW ("no completion claims without fresh verification evidence").
  *
- *   gstack-evidence run [--reuse [--max-age <hours>]] --label <L> -- <cmd...>
+ *   gstack-evidence run [--reuse [--max-age <hours>]] [--settle <file>] --label <L> -- <cmd...>
  *   gstack-evidence record-ci --label <L> --base <base> [--remote-gate-stands-in] -- <cmd>
  *   gstack-evidence passed -- <cmd>
  *   gstack-evidence carried [--base <branch>] [--json]
@@ -91,7 +91,7 @@
  * in the ledger; it cannot prove that an expected lane ever ran.
  */
 
-import { openSync, writeSync, closeSync, readdirSync, statSync, unlinkSync, chmodSync, readFileSync } from "fs";
+import { existsSync, openSync, writeSync, closeSync, readdirSync, statSync, unlinkSync, chmodSync, readFileSync } from "fs";
 import { isAuthoritativeForChannel, PROVENANCE_SPOOF_KEYS, stampToolProvenance } from "../lib/lab-provenance";
 import { mkdirpSync } from "../lib/fs-utils";
 import { join, dirname } from "path";
@@ -493,12 +493,18 @@ async function cmdRun(argv: string[]): Promise<number> {
   const sep = argv.indexOf("--");
   if (li >= 0 && li + 1 < argv.length && (sep < 0 || li < sep)) label = argv[li + 1];
   if (sep < 0 || sep + 1 >= argv.length) {
-    console.error("usage: gstack-evidence run [--reuse [--max-age <hours>]] --label <L> -- <cmd...>");
+    console.error("usage: gstack-evidence run [--reuse [--max-age <hours>]] [--settle <file>] --label <L> -- <cmd...>");
     return 2;
   }
   const opts = argv.slice(0, sep);
   const reuse = opts.includes("--reuse") && !opts.includes("--no-reuse");
   const maxAgeAt = opts.indexOf("--max-age");
+  const settleAt = opts.indexOf("--settle");
+  const settleFile = settleAt >= 0 ? opts[settleAt + 1] : undefined;
+  if (settleAt >= 0 && (!settleFile || settleFile.startsWith("--"))) {
+    console.error("gstack-evidence: --settle needs a file path");
+    return 2;
+  }
   const reuseMaxAge = maxAgeAt >= 0 ? Number(opts[maxAgeAt + 1]) : 24;
   if (!Number.isFinite(reuseMaxAge) || reuseMaxAge <= 0) {
     console.error(`gstack-evidence: --max-age must be a positive number of hours, got: ${JSON.stringify(opts[maxAgeAt + 1])}`);
@@ -619,8 +625,20 @@ async function cmdRun(argv: string[]): Promise<number> {
   } catch (e: any) {
     warn(`tests_ran parse failed (${e?.message ?? e}) — recorded as unknown; the command result stands`);
   }
-  record(paths, log?.path, label, commandString, cmdSha, exitCode, started, wtreeBefore, testsRan);
+  const ended = Date.now();
+  if (settleFile) await waitForSettle(settleFile);
+  record(paths, log?.path, label, commandString, cmdSha, exitCode, started, wtreeBefore, testsRan, ended);
   return exitCode;
+}
+
+/**
+ * `run --settle <file>` (lib/ship-head-start.ts): the closing fingerprint waits until the caller creates <file>, because a test server
+ * the caller runs beside this command may have a tracked file rewritten for now. It never makes the check easier: the content must
+ * equal the opening fingerprint over a LONGER window. A caller that died will never create the file, so the wait ends with it.
+ */
+async function waitForSettle(file: string): Promise<void> {
+  const parent = process.ppid;
+  while (!existsSync(file) && process.ppid === parent) await Bun.sleep(200);
 }
 
 function record(
@@ -633,17 +651,18 @@ function record(
   startedMs: number,
   wtreeBefore: string | undefined,
   testsRan: number | "unknown" = "unknown",
+  endedMs: number = Date.now(),
 ): void {
   if (!paths) return;
   try {
     const { command, redacted } = safeCommandForRecord(commandString);
     const rec: EvidenceRecord = {
-      ts: new Date().toISOString(),
+      ts: new Date(endedMs).toISOString(),
       label,
       command,
       cmd_sha256: cmdSha,
       exit: exitCode,
-      duration_s: Math.round((Date.now() - startedMs) / 100) / 10,
+      duration_s: Math.round((endedMs - startedMs) / 100) / 10,
       tests_ran: testsRan,
     };
     if (redacted) rec.redacted = true;

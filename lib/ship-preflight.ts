@@ -22,6 +22,7 @@ import { branchPreflightLines, readBranchRoundSummary, recordExternalPrHistory }
 import { parsePlanHistoryArgs } from './branch-review-starts';
 import { changeRunRecord, openRun, readRunRecord, thisRunOwner } from './ship-run-record';
 import { isLabSession } from './lab-provenance';
+import { startEarly } from './ship-head-start';
 import { bindPreflightLedger, endClosedRun } from './ship-run-live';
 import { resolveStateRoot } from './state-root';
 import { bin, binAsync, carryNoneLines, firstLine, flagReader, gh, git, hostedOrigin, laneConcurrency, laneLine, lanes, mappedLanes, pregateStepTimeoutArgs, pregateTimeLimit, recordCiTimeout, releasePaths, Report, runLanes, shipPolicy, short, STEP_TIMEOUT_USAGE, stepBudget, stepTimeoutValid, type StepBudget } from './ship-bin-common';
@@ -37,7 +38,9 @@ export const PREFLIGHT_HELP = `gstack-ship-preflight — /ship Steps 1-3 and Ste
       --run-uncarried-here   run a lane origin/<base> maps in ship_lanes_from here when its CI carry refuses; without it any
                            refused carry stops with SHIP_LANE_NOT_CARRIED before any lane runs, naming the CI route (GST-3019, GST-3277)
   gstack-ship-preflight --tests-only --base <base> --lane <label>=<command>...   Step 5 only (after a repair)
-      --lanes serial|parallel   how Step 5 runs its lanes; unset, one at a time on 4 or fewer cores, all at once above
+      --lanes serial|parallel   how Step 5 runs its lanes; unset, one at a time on 4 or fewer cores, all at once above. In parallel, a
+                           lane the checkout's package.json names in gstack.headStartLanes starts beside the pregate, and prints
+                           HEAD_START (docs/pregate.md#head-start-lanes)
       --policy-from head   Step 5's pregate reads the branch's .gstack/pregate.json, which may only add test lanes
                            (a branch that adds the lane for a file it touches); anything else is PREGATE_HEAD_POLICY_LOOSENS
       --timeout <s>        Step 5's pregate --timeout for each runner process, 1 to 3600; unset, the base .gstack/pregate.json
@@ -54,7 +57,7 @@ export const PREFLIGHT_HELP = `gstack-ship-preflight — /ship Steps 1-3 and Ste
       (CONTEXT, TODOS, COVERAGE_MAP, Coverage, PLAN_*, READER: coverage=needed|none plan=needed|none)
 
 Prints at most 30 lines: BRANCH, STATUS, UNTRACKED_CACHE/UNTRACKED (when present), DIFF, PR/CARRY, APPLE, SCOPE, MERGE, DISTRIBUTION, POLICY,
-RUNTIME_LINES, PREGATE (with up to three PREGATE_DETAIL lines when it does not pass), LANES, CI_RECORD_TIMEOUT (when a lane is mapped), one LANE line per lane
+RUNTIME_LINES, PREGATE (with up to three PREGATE_DETAIL lines when it does not pass), LANES, CI_RECORD_TIMEOUT (when a lane is mapped), HEAD_START (a lane that started early), one LANE line per lane
 (a lane the base maps in .gstack/pregate.json ship_lanes_from is carried from a verified CI run at this exact clean tree:
 LANE: <label> carried run=<id>/<attempt> tests_ran=<n>, else CI_CARRY: none (<reason>) and STOP: SHIP_LANE_NOT_CARRIED, or with
 --run-uncarried-here it runs here; any other lane that
@@ -378,9 +381,13 @@ async function tests(cwd: string, base: string, list: { label: string; command: 
     return;
   }
   const pgArgs = ['--allow-repo-commands', '--base', base, '--policy-from', policyFrom, ...pregateStepTimeoutArgs(cwd, base, step, stepTimeout, timeout)];
+  const laneTimeoutMs = Math.max(3_600_000, step.seconds * 1000);
+  const early = startEarly(cwd, root, base, list, run.concurrency, laneTimeoutMs);
   const pg = await binAsync(cwd, 'gstack-pregate', pgArgs, step.seconds * 1000, { parentGuard: true, maxBytes: 64 * 1024 * 1024 });
   if (pg.timedOut) {
+    const stopped = await early?.stop();
     r.add(pregateTimeLimit("Step 5's whole pregate", step, pg, base, 'rerun --tests-only').line);
+    for (const line of stopped ?? []) r.add(line);
     r.stop(`the tests are longer than this step's ${step.seconds} s budget on this machine: push, let CI's full run at this tree carry them (gstack-ci-carry wait --base ${base}, then rerun --tests-only; gbrain docs/ci-event-parity.md#ship-lanes), or rerun --tests-only with --step-timeout <s> above ${step.seconds}`);
     return;
   }
@@ -389,14 +396,19 @@ async function tests(cwd: string, base: string, list: { label: string; command: 
   r.add(`PREGATE: ${verdict}`);
   if (/^(fail|incomplete|unreadable|refused)/.test(verdict)) {
     for (const line of pg.stderr.split('\n').filter(l => l.startsWith('gstack-pregate: ')).slice(0, 3)) r.add(`PREGATE_DETAIL: ${formatPregateDetail(line)}`);
+    for (const line of await early?.stop() ?? []) r.add(line);
     r.stop(`pregate ${verdict}: fix what PREGATE_DETAIL names (gstack-pregate --allow-repo-commands${policyFrom === 'head' ? ' --policy-from head' : ''}), then rerun --tests-only`);
     return;
   }
+  early?.settle();
   if (/uncleared/.test(verdict)) r.next('pregate requires-remote: gstack-pregate clear, or --remote --spend-cap <usd> under a user cap, before Step 18');
   r.add(run.line);
   const recordCi = mappedLanes(cwd, base, list).size ? recordCiTimeout(shipPolicy(cwd, base), base) : undefined;
   if (recordCi) r.add(recordCi.line);
-  const ran = await runLanes(cwd, list, run.concurrency, { base, hold: run.hold, recordCiTimeoutS: recordCi?.seconds, timeoutMs: Math.max(3_600_000, step.seconds * 1000) });
+  const lanesNow = (l: typeof list) => runLanes(cwd, l, run.concurrency, { base, hold: run.hold, recordCiTimeoutS: recordCi?.seconds, timeoutMs: laneTimeoutMs });
+  const headStart = await early?.finish(list, lanesNow);
+  for (const line of headStart?.lines ?? []) r.add(line);
+  const ran = headStart?.results ?? await lanesNow(list);
   const results = ran.map(laneLine);
   for (const [i, l] of results.entries()) { for (const none of carryNoneLines(ran[i]!)) r.add(none); r.add(l.line); }
   const refused = ran.filter(l => l.held && l.carryNone);
