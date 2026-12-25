@@ -1371,7 +1371,7 @@ in `ship_lanes_from` never use it.
   working tree as it is then. Without one the lane runs again.
 - The lane's closing fingerprint waits for the pregate to end (`gstack-evidence run --settle <file>`), because a browser test server
   can have a tracked file rewritten until it stops. An edit still there at the end voids the pass, as it always did.
-- A pregate that fails or runs out of time stops the lane: SIGTERM, then up to 20 s to hand back a rented machine.
+- A pregate that fails or runs out of time stops the lane: SIGTERM, then up to 35 s to hand back a rented machine.
 
 `HEAD_START:` lines say which of these happened.
 

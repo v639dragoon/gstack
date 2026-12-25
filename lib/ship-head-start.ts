@@ -25,8 +25,8 @@ type Lane = { label: string; command: string };
 export const NOTHING_RAN = 75;
 /** After a pregate STOP: how long a lane that has already finished gets to write its record before it is stopped. */
 const RECORD_WAIT_MS = 5_000;
-/** A stopped lane may hold a rented machine; this is its time to hand it back. */
-const STOP_GRACE_MS = 20_000;
+/** A stopped lane may hold a rented machine; this is its time to hand it back (dohma's lane allows its own delete call 30 s). */
+const STOP_GRACE_MS = 35_000;
 
 /** The commands the checkout's package.json lets start early; anything that is not a list of strings is none. */
 export function headStartCommands(root: string): string[] {

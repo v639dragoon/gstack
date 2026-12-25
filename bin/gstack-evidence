@@ -533,6 +533,7 @@ async function cmdRun(argv: string[]): Promise<number> {
   // DURING a long suite must not be certified as "the tested content".
   const wtreeBefore = currentWtree();
 
+  const caller = process.ppid; // read before the command runs: a caller killed during it has already been replaced by the time it ends
   const started = Date.now();
   let exitCode: number;
   let proc: ReturnType<typeof Bun.spawn> | undefined;
@@ -626,7 +627,7 @@ async function cmdRun(argv: string[]): Promise<number> {
     warn(`tests_ran parse failed (${e?.message ?? e}) — recorded as unknown; the command result stands`);
   }
   const ended = Date.now();
-  if (settleFile) await waitForSettle(settleFile);
+  if (settleFile) await waitForSettle(settleFile, caller);
   record(paths, log?.path, label, commandString, cmdSha, exitCode, started, wtreeBefore, testsRan, ended);
   return exitCode;
 }
@@ -636,9 +637,8 @@ async function cmdRun(argv: string[]): Promise<number> {
  * the caller runs beside this command may have a tracked file rewritten for now. It never makes the check easier: the content must
  * equal the opening fingerprint over a LONGER window. A caller that died will never create the file, so the wait ends with it.
  */
-async function waitForSettle(file: string): Promise<void> {
-  const parent = process.ppid;
-  while (!existsSync(file) && process.ppid === parent) await Bun.sleep(200);
+async function waitForSettle(file: string, caller: number): Promise<void> {
+  while (!existsSync(file) && caller !== 1 && process.ppid === caller) await Bun.sleep(200);
 }
 
 function record(

@@ -203,15 +203,19 @@ describe('gstack-evidence run --settle', () => {
 
   // Value: protects=a lane whose preflight was killed records its result and ends instead of waiting for a file nobody will write; fails_when=the process waits for
   //   ever; why_new=the option is new; seam=waitForSettle; no_claim=none
-  test('a caller that died ends the wait, and a missing path is usage', async () => {
+  test('a caller that died, during the command or after it, ends the wait; a missing path is usage', async () => {
+    for (const during of [false, true]) {
+      const s = scratch();
+      const parent = spawn('sh', ['-c', `'${EVIDENCE}' run --settle '${s.settled}' --label unit -- "touch '${s.ran}'; sleep ${during ? 2 : 0}; touch '${s.ran}.end'" & wait`], { cwd: s.repo, env: s.env, stdio: 'ignore' });
+      await until(() => fs.existsSync(during ? s.ran : `${s.ran}.end`));
+      if (!during) await Bun.sleep(600);
+      expect(hasRow(s.rows)()).toBe(false);
+      expect(fs.existsSync(`${s.ran}.end`)).toBe(!during);
+      parent.kill('SIGKILL');
+      await until(hasRow(s.rows));
+      expect(s.rows()[0].exit).toBe(0);
+    }
     const s = scratch();
-    const parent = spawn('sh', ['-c', `'${EVIDENCE}' run --settle '${s.settled}' --label unit -- "touch '${s.ran}'" & wait`], { cwd: s.repo, env: s.env, stdio: 'ignore' });
-    await until(() => fs.existsSync(s.ran));
-    await Bun.sleep(600);
-    expect(hasRow(s.rows)()).toBe(false);
-    parent.kill('SIGKILL');
-    await until(hasRow(s.rows));
-    expect(s.rows()[0].exit).toBe(0);
     for (const args of [['run', '--settle', '--label', 'x', '--', 'true'], ['run', '--label', 'x', '--settle', '--', 'true']]) {
       const r = spawnSync(EVIDENCE, args, { cwd: s.repo, env: s.env, encoding: 'utf8' });
       expect(r.status).toBe(2);
