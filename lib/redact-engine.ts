@@ -352,6 +352,14 @@ function emailAllowed(
 
 // ── The scan ──────────────────────────────────────────────────────────────────
 
+/**
+ * Ids gstack's own tools mint: <pid>-<epoch>[-<hex>] and docs-[slug-]<epoch>. The epoch is ten digits starting 15 to
+ * 19, which no US number is; the digit prefix is four or more long with no leading 0 or +, which no country code is.
+ * They are blanked, never skipped, for the phone and card rules, so a real number right after an id is still found.
+ */
+const EPOCH_RUN_ID = /(?<![\w.+-])(?:[1-9]\d{3,9}|(?:docs|run|review|audit|ship)(?:-[a-z][a-z0-9]*)*)-1[5-9]\d{8}(?:-(?=[0-9a-f]*[a-f])[0-9a-f]{1,16})?(?!\w)/g;
+const DIGIT_RULES = new Set(["pii.phone.e164", "pii.cc"]);
+
 export function scan(input: string, opts: ScanOptions = {}): ScanResult {
   return scanInternal(input, opts);
 }
@@ -411,10 +419,12 @@ function scanInternal(input: string, opts: ScanOptions, spans?: Map<Finding, Ori
   // finding. Every provider rule comes before the declaration rules in PATTERNS.
   const covered = new Set<string>();
 
+  const withoutRunIds = normalized.replace(EPOCH_RUN_ID, (id) => "x".repeat(id.length));
   for (const pat of PATTERNS) {
     const re = new RegExp(pat.regex.source, withFlags(pat.regex.flags));
+    const text = DIGIT_RULES.has(pat.id) ? withoutRunIds : normalized;
     let m: RegExpExecArray | null;
-    while ((m = re.exec(normalized)) !== null) {
+    while ((m = re.exec(text)) !== null) {
       // Guard against zero-width matches looping forever.
       if (m.index === re.lastIndex) re.lastIndex++;
 

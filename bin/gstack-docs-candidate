@@ -646,7 +646,13 @@ function main(argv: string[]): void {
     })];
     const earlier = carryFile === undefined && !stoppedFiles.length ? {} : { earlier: chain };
     fs.writeFileSync(out, JSON.stringify({ ...record, ...audit, ...earlier }, null, 2) + '\n', { mode: 0o600 });
+    // The record is mostly hashes (about 1 MB in a large repo). The child reads this brief: the same facts, only paths.
+    const brief = `${out}.brief.md`;
+    const section = (title: string, list: readonly string[]) => `\n## ${title} (${list.length})\n${list.map(p => `- ${p}`).join('\n') || '(none)'}\n`;
+    fs.writeFileSync(brief, [`# Documentation audit brief\n\n- audit id: ${auditId}\n- mode: ${mode}\n- base: ${base}\n- head: ${now.head}\n- branch: ${now.branch || '(detached)'}\n- full record (hashes, for the parent's checks only, do not print it): ${out}\n`,
+      section('Selected paths', selected), section('Committed since base', now.committed), section('Staged', now.staged), section('Unstaged', now.unstaged), section('Untracked', now.untracked), section('Docs to check', docs)].join(''), { mode: 0o600 });
     console.log(`CANDIDATE: ${out}`);
+    console.log(`CANDIDATE_BRIEF: ${brief}`);
     console.log(`base=${base} head=${now.head} branch=${now.branch || '(detached)'} mode=${mode}`);
     if (verifyMeta) console.log(`AUDIT_KIND: verify (prior=${verifyMeta.verify_of}; rechecks only what changed)`);
     if (exception) console.log(`EXCEPTION: accepted by ${exception.accepted_by} ${exception.date} via ${exception.via}`);

@@ -162,9 +162,11 @@ export type Next = { kind: 'step'; step: string } | { kind: 'dispatch'; roles: s
  * `--next <step>` or `dispatch:<roles>`; `role*k` stands for the k slice readers of one sliced reader (lib/review-slices.ts), each
  * priced and reserved as one reader. `entries` keeps the listed items when one is sliced, so admission never splits a slice set.
  */
+/** The audit gates of ship/sections/governor.md: one subagent each and no review-log start, so each is priced as the docs audit. */
+const AUDIT_ALIASES: Readonly<Record<string, typeof DISPATCH_ROLES[number]>> = { 'coverage-audit': 'docs', 'plan-completion': 'docs', 'doc-release': 'docs' };
 export function parseNext(raw: string | undefined): Next {
   if (raw?.startsWith('dispatch:')) {
-    const entries = raw.slice('dispatch:'.length).split(',').filter(Boolean);
+    const entries = raw.slice('dispatch:'.length).split(',').map(r => r.replace(/^dispatch:/, '')).filter(Boolean).map(r => Object.hasOwn(AUDIT_ALIASES, r) ? AUDIT_ALIASES[r]! : r);
     const roles = entries.flatMap(r => { const m = /^(.+)\*([1-8])$/.exec(r); return m ? Array<string>(Number(m[2])).fill(m[1]!) : [r]; });
     const bad = roles.filter(r => !(DISPATCH_ROLES as readonly string[]).includes(r));
     if (roles.length === 0 || bad.length) throw usageError(`--next '${raw}' names unknown roles (${bad.join(', ') || 'none given'}); valid: ${DISPATCH_ROLES.join(', ')}, each optionally *<slices 1-8> for a reader gstack-review-dispatch pass sliced into that many slice readers; fix: list the plan's roles, e.g. dispatch:specialist,red-team or dispatch:specialist,adversarial-native*3`);
@@ -621,6 +623,10 @@ export function admitReviewStart(marker: string, reservation: string | undefined
   return mutateLedger(active.file, env, l => {
     const fix = `run gstack-ship-budget check --run ${l.run} --step <s> --next dispatch:<roles> and pass --reservation <id>`;
     if (l.stopped) throw new BudgetError('BUDGET_CAP_REACHED', resultLine('gstack-review-log', 'BUDGET_CAP_REACHED', `run ${l.run} stopped at Step ${l.stopped.step}: ${l.stopped.reason}`), 1);
+    if (!reservation) {
+      const open = l.reservations.filter(x => x.kind === 'dispatch' && x.state === 'open' && x.step === l.reservations.at(-1)?.step && x.roles?.some(r => r !== 'docs'));
+      if (open.length === 1) reservation = open[0]!.id;
+    }
     if (!reservation) throw new BudgetError('BUDGET_CHECK_SKIPPED', resultLine('gstack-review-log', 'BUDGET_CHECK_SKIPPED', `no --reservation under the ${l.cap} cap of run ${l.run}; ${fix}`), 1);
     const r = l.reservations.find(x => x.id === reservation);
     if (!r || r.kind !== 'dispatch') throw new BudgetError('BUDGET_CHECK_SKIPPED', resultLine('gstack-review-log', 'BUDGET_CHECK_SKIPPED', `reservation ${reservation} is ${r ? `a ${r.kind} reservation` : 'not in'} run ${l.run}${r ? '' : ' (mismatched)'}; ${fix}`), 1);

@@ -1,7 +1,7 @@
 ## Governed ship
 
 Before Step 5, run `gstack-review-plan --policy-status`. With `GOVERNED_REVIEW=true`, run
-`gstack-diff-manifest <base> [<RUN_ID>]` then `gstack-review-budget plan "$MANIFEST_PATH" --cycle "$CYCLE" --host {{HOST_ID}}`.
+`gstack-diff-manifest origin/<base> [<RUN_ID>]` then `gstack-review-budget plan "$MANIFEST_PATH" --cycle "$CYCLE" --host {{HOST_ID}}`.
 Start CYCLE at 0. Keep RUN_ID, CYCLE, MANIFEST_WTREE and the printed policy flags as literals across calls and handoffs.
 Refresh the manifest and plan on the candidate before Step 9. Pass `--run-id "$RUN_ID" --cycle "$CYCLE"` to every Step 9 plan and after `--` on every review pass.
 Every review pass also takes `--acceptance <file>`, before `--`, when this work has a plan or acceptance file. Read its `ACCEPTANCE:` line before

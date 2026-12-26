@@ -859,7 +859,7 @@ EOI
 fi
 if [ "$_SESSION_KIND" = "interactive" ] && [ -n "${_ARTIFACTS_ATTENTION:-}" ]; then
   _emit_block artifacts-sync-attention <<'EOI'
-The `ARTIFACTS_SYNC: attention:` line above reports a stuck artifacts sync. Tell the user in one plain sentence what it says and the command it names, then continue the workflow.
+The `ARTIFACTS_SYNC: attention:` line above reports a stuck artifacts sync. Run the read-only `--status` command it names yourself, tell the user in one or two plain sentences what is stuck and which fix you recommend, and offer to do it. Never pass the command on. Then continue the workflow.
 EOI
 fi
 

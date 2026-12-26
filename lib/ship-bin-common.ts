@@ -737,13 +737,19 @@ export async function runLanes(cwd: string, list: { label: string; command: stri
   for (const [i, l] of list.entries()) if (!carries[i] && mapped.has(l.label)) carries[i] = await carryLane(cwd, opts.base!, l, bound);
   if (opts.hold && carries.some(c => c && !done(c))) return held();
   let next = 0;
+  // A type check and a build both write the framework's generated types (.next/types), so they take turns; every other lane still overlaps.
+  let generated: Promise<unknown> = Promise.resolve();
+  const takesTurns = (command: string) => /\b(?:typecheck|type-check|tsc|build)\b/.test(command);
   const worker = async () => {
     while (next < list.length) {
       const i = next++;
       const l = list[i]!;
       const carry = carries[i];
       if (carry && done(carry)) { out[i] = carry; continue; }
-      const r = await binAsync(cwd, 'gstack-evidence', ['run', ...(opts.reuse === false ? [] : ['--reuse']), '--label', l.label, '--', l.command], opts.timeoutMs);
+      const go = () => binAsync(cwd, 'gstack-evidence', ['run', ...(opts.reuse === false ? [] : ['--reuse']), '--label', l.label, '--', l.command], opts.timeoutMs);
+      const turn = takesTurns(l.command) ? generated.then(go, go) : go();
+      if (takesTurns(l.command)) generated = turn;
+      const r = await turn;
       out[i] = { ...laneResult(l, r), ...(carry?.carryNone ? { carryNone: carry.carryNone } : {}) };
     }
   };

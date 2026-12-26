@@ -76,7 +76,9 @@ export function mentionsIn(message: string, source = 'commit'): IssueMention[] {
       });
       continue;
     }
-    const rest = line.replace(NAMED, whole => whole.replace(NAMED_PART, (part, name: string, numbers: string) => {
+    // "TODOS #N" cites an entry in TODOS.md, never an issue or pull request
+    const cited = line.replace(/\bTODOS(?:\.md)?(?:\s+(?:entry|entries|items?))?:?\s*#\d+(?:\s*(?:,|and|&)\s*#\d+)*/gi, '');
+    const rest = cited.replace(NAMED, whole => whole.replace(NAMED_PART, (part, name: string, numbers: string) => {
       if (NOT_A_NAME.test(name)) return part;
       for (const n of numbers.matchAll(/#(\d+)/g)) add({ issue: Number(n[1]), intent: 'refs', repo: name, source: `${source}: ${line.trim()}` });
       return ' ';

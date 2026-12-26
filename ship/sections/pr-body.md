@@ -350,7 +350,10 @@ Branch on the exit code of either block:
   same block (docs/troubleshooting.md#plain-policy-invalid).
 - **1** HIGH finding: BLOCKED — do not publish. Rotate and redact at the source, then
   compose fresh files.
-- **2** MEDIUM findings, printed as `RULE:` lines with a `TOKEN:`. AskUserQuestion per
+- **2** MEDIUM findings, printed as `RULE:` lines with a `TOKEN:`. First open each reported
+  line. When the match is an id you or a tool wrote (a run id, an audit id, a commit id) in
+  prose, reword or drop it in the body file and rerun the block: no question, no `--confirm`.
+  For what is left, AskUserQuestion per
   finding (sterner on public repos, no batch acknowledge). PII offers auto-redact:
   write `~/.claude/skills/gstack/bin/gstack-redact --from-file "$PR_BODY_FILE" --auto-redact <ids>`
   output back into the body file and rerun the block, which scans again. Only when the

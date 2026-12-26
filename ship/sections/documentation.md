@@ -34,7 +34,7 @@ runs. Retain a reused audit's actual status and scope; an earlier run's risk dec
 ## Audit-attempt telemetry (best-effort)
 
 Before each launch or inline takeover, generate/reuse this run's diff manifest
-(`~/.claude/skills/gstack/bin/gstack-diff-manifest <base> <RUN_ID if already minted>`).
+(`~/.claude/skills/gstack/bin/gstack-diff-manifest origin/<base> <RUN_ID if already minted>`).
 Carry RUN_ID, MANIFEST_WTREE and its doc-impact shadow, or null when unavailable.
 Record the launch timestamp and increment the 1-based attempt in the invocation record for each actual launch or inline takeover.
 After parent validation, and on every failed launch, invalid output or blocked recovery,
@@ -77,7 +77,7 @@ Substitute literals and JSON-escape strings; blocked/invalid attempts have
 
 **Subagent prompt:**
 
-> Execute /document-release as a SPAWNED ship-owned subagent. Read `${HOME}/.claude/skills/gstack/document-release/SKILL.md` and its sections. Branch: `<branch>`, base: `<base>`. Candidate: `<candidate-path>`. Audit id: `<audit-id>`. Mode: `<mode>`.
+> Execute /document-release as a SPAWNED ship-owned subagent. Read `${HOME}/.claude/skills/gstack/document-release/SKILL.md` and its sections. Branch: `<branch>`, base: `<base>`. Candidate: `<candidate-path>`, a 1 MB hash record you never print or Read; everything you need from it is in `<candidate-path>.brief.md`. Audit id: `<audit-id>`. Mode: `<mode>`.
 >
 > In post-merge mode, the release-note source is `FRAGMENT_PATH`; audit it with the other permitted docs. VERSION and CHANGELOG remain protected.
 >
