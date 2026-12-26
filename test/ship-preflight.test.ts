@@ -231,6 +231,27 @@ describe('gstack-ship-preflight', () => {
     expect(lineOf(f.run(PREFLIGHT, ['--tests-only', '--base', 'main', '--lane', LANE]).stdout, 'LANES')).toMatch(/^LANES: (serial|parallel) \(\d+ cores\)$/);
   });
 
+  // Value: protects=a type check and a build never write the generated types at once, and the other lanes still run beside them;
+  //   fails_when=the two overlap in either order, a failed first one lets or keeps the second from running wrongly, or all lanes go serial;
+  //   seam=runLanes; no_claim=other commands that write the same files
+  test('--lanes parallel: a type check and a build take turns, even after a failure, while another lane overlaps them', () => {
+    for (const [first, second] of [['typecheck', 'build'], ['build', 'typecheck']]) {
+      const f = fx();
+      const log = path.join(f.root, 'lane-order.log'), seen = path.join(f.root, 'other-started');
+      const say = (what: string) => `echo ${what} >> '${log}'`;
+      const pass = 'printf " 1 pass\\n 0 fail\\nRan 1 tests across 1 file. [5.00ms]\\n"';
+      // The first lane ends only after the other lane has started (or after 10 s), then stays up for a second and fails.
+      const held = `${first}=: ${first}; ${say('start first')}; n=0; while [ ! -e '${seen}' ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; sleep 1; ${say('end first')}; exit 1`;
+      const next = `${second}=: ${second}; ${say('start second')}; ${pass}`;
+      const other = `other=${say('start other')}; touch '${seen}'; ${pass}`;
+      const r = f.run(PREFLIGHT, ['--tests-only', '--base', 'main', '--lanes', 'parallel', '--lane', held, '--lane', next, '--lane', other]);
+      const order = fs.readFileSync(log, 'utf8').trim().split('\n');
+      expect(order.indexOf('start other'), order.join(', ')).toBeLessThan(order.indexOf('end first'));
+      expect(order.indexOf('start second'), order.join(', ')).toBeGreaterThan(order.indexOf('end first'));
+      expect(r.stdout.split('\n').filter(l => l.startsWith('LANE: ')).map(l => l.split(' ').slice(1, 3).join(' '))).toEqual([`${first} FAIL`, `${second} pass`, 'other pass']);
+    }
+  });
+
   // Value: protects=a small machine runs lanes one at a time without a flag, a large one keeps running them together, and the flag overrides
   //   either way (GST-851); fails_when=a 4-core default runs lanes at once or the flag is ignored; why_new=no default existed; seam=laneConcurrency;
   //   no_claim=the core count of any CI runner

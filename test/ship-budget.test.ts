@@ -37,6 +37,13 @@ describe('parsing and the admission rule', () => {
     expect(() => parseNext('dispatch:adversarial-native*0')).toThrow(/unknown roles/);
   });
 
+  test('the audit gate names are priced as docs, and each name may repeat the dispatch: prefix', () => {
+    expect(parseNext('dispatch:coverage-audit,plan-completion,doc-release')).toEqual({ kind: 'dispatch', roles: ['docs', 'docs', 'docs'] });
+    expect(parseNext('dispatch:dispatch:specialist,dispatch:red-team,dispatch:doc-release')).toEqual({ kind: 'dispatch', roles: ['specialist', 'red-team', 'docs'] });
+    expect(() => parseNext('dispatch:coverage-audit,dispatch:security')).toThrow(/unknown roles \(security\)/);
+    expect(() => parseNext('dispatch:dispatch:')).toThrow(/none given/);
+  });
+
   test('exactly at the cap is admitted; one token over is not', () => {
     const t = { used: 10, reserved: 5, unknown: 1 };
     expect(admits(t, 4, 0, 20)).toBe(true);

@@ -57,6 +57,30 @@ describe('gstack-review-log --start under a token cap', () => {
     expect(startFiles(h).length).toBe(before);
   });
 
+  test('without --reservation, a start takes the one open review reservation of the latest step, never a choice of two or a docs-only one', () => {
+    const h = fresh();
+    const run = capped(h);
+    const refused = () => {
+      const r = h.reviewLog(['--start', 'review']);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('no --reservation');
+    };
+    reserve(h, run.run, 'dispatch:docs');
+    refused();
+    const only = reserve(h, run.run, 'dispatch:specialist');
+    const ok = h.reviewLog(['--start', 'review']);
+    expect(ok.code, ok.err).toBe(0);
+    expect(h.ledger(run.ledger).reservations.find((r: any) => r.id === only)).toMatchObject({ state: 'consumed', token: ok.out.trim() });
+    const two = [reserve(h, run.run, 'dispatch:specialist'), reserve(h, run.run, 'dispatch:red-team')];
+    refused();
+    expect(h.ledger(run.ledger).reservations.filter((r: any) => two.includes(r.id)).map((r: any) => r.state)).toEqual(['open', 'open']);
+    // Those two are now an earlier step's: the one reservation of the latest step is the choice.
+    const later = h.field(h.sb(['check', '--run', run.run, '--step', '11', '--next', 'dispatch:outside-voice', '--reading', '0']).out, 'RESERVATION', 'id');
+    const next = h.reviewLog(['--start', 'review']);
+    expect(next.code, next.err).toBe(0);
+    expect(h.ledger(run.ledger).reservations.find((r: any) => r.id === later)).toMatchObject({ state: 'consumed', token: next.out.trim() });
+  });
+
   test('a mismatched reservation (another run, or a step reservation) refuses', () => {
     const h = fresh();
     const other = capped(h);
