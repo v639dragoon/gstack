@@ -124,6 +124,7 @@ describe('gstack-docs-candidate', () => {
     expect(docs('handbook,app.ts,', 'my notes.md')).toEqual(['app.ts', 'handbook/guide.md', 'my notes.md']);
     expect(docs('a,b.md')).toEqual(['a,b.md']);
     fs.rmSync(record);
+    fs.rmSync(`${record}.brief.md`, { force: true });
     const spaced = run(dir, 'snapshot', '--out', record, '--audit-id', 'a1', '--mode', 'edit', '--base', 'main', '--docs', 'handbook app.ts');
     expect([spaced.status, spaced.stderr.trim()]).toEqual([1, 'gstack-docs-candidate: --docs "handbook app.ts" names no file or directory and holds whitespace: repeat --docs for each path, or separate paths with commas']);
     expect(fs.existsSync(record)).toBe(false);
@@ -661,4 +662,27 @@ describe('gstack-docs-candidate', () => {
       expect(forgedLink.stderr).toContain('handbook/tracked-link.md');
     }
   }, 60_000);
+});
+
+describe('gstack-docs-candidate brief', () => {
+  test('snapshot prints CANDIDATE_BRIEF: a mode 600 file beside the record with the same paths and no content hashes', () => {
+    const { dir, record } = repo();
+    fs.rmSync(path.join(dir, 'odd name\nline.ts'));
+    fs.writeFileSync(path.join(dir, 'staged.ts'), 's\n');
+    git(dir, 'add', 'staged.ts');
+    fs.writeFileSync(path.join(dir, 'loose.ts'), 'u\n');
+    const result = run(dir, 'snapshot', '--out', record, '--audit-id', 'a1', '--mode', 'edit', '--base', 'main', '--docs', 'handbook');
+    expect(result.status, result.stderr).toBe(0);
+    const brief = `${record}.brief.md`;
+    expect(result.stdout).toContain(`CANDIDATE_BRIEF: ${brief}\n`);
+    expect(fs.statSync(brief).mode & 0o777).toBe(0o600);
+    const text = fs.readFileSync(brief, 'utf8');
+    const saved = JSON.parse(fs.readFileSync(record, 'utf8'));
+    for (const [title, key] of [['Selected paths', 'selected'], ['Committed since base', 'committed'], ['Staged', 'staged'],
+      ['Unstaged', 'unstaged'], ['Untracked', 'untracked'], ['Docs to check', 'docs']] as const) {
+      expect(saved[key].length, key).toBeGreaterThan(0);
+      expect(text).toContain(`## ${title} (${saved[key].length})\n${saved[key].map((p: string) => `- ${p}\n`).join('')}`);
+    }
+    for (const hash of Object.values(saved.hashes) as string[]) expect(text).not.toContain(hash);
+  });
 });

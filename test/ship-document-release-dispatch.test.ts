@@ -740,3 +740,21 @@ describe('format-only repair of a documentation audit line', () => {
     expect(() => docsAttemptContracts(docsAttemptOutputs(second, indices))).toThrow('completion fields: missing documentation_section');
   });
 });
+
+describe('documentation step guide rules', () => {
+  const guide = (p: string) => read(p).replace(/\s+/g, ' ');
+
+  test('the diff manifest is taken against origin/<base>, not the local branch', () => {
+    expect(guide('ship/sections/documentation.md')).toContain('gstack-diff-manifest origin/<base> <RUN_ID if already minted>');
+  });
+
+  test('the dispatch prompt sends the child to the brief and keeps it off the hash record', () => {
+    const body = guide('ship/sections/documentation.md');
+    expect(body).toContain('a 1 MB hash record you never print or Read');
+    expect(body).toContain('is in `<candidate-path>.brief.md`');
+  });
+
+  test('the spawned audit scope reads the brief, never the record', () => {
+    expect(guide('document-release/sections/audit-scope.md')).toContain('read `<candidate>.brief.md`, never the record itself');
+  });
+});

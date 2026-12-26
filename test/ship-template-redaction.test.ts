@@ -48,6 +48,11 @@ describe("/ship redaction wiring", () => {
     expect(TMPL).toContain("`--confirm <confirm-token>`");
     expect(TMPL).toContain("any edit needs a new token");
   });
+  test("a MEDIUM match that is an id a tool wrote is reworded, not asked about", () => {
+    const guide = fs.readFileSync(path.join(ROOT, "ship/sections/pr-body.md"), "utf-8").replace(/\s+/g, " ");
+    expect(guide).toContain("reword or drop it in the body file and rerun the block: no question, no `--confirm`");
+  });
+
   test("instructs wrapping tool output in attributed fences (TENSION-3)", () => {
     expect(TMPL).toMatch(/tool-attributed fences/);
     expect(TMPL).toMatch(/codex-review/);

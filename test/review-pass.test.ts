@@ -555,3 +555,20 @@ describe('the Red Team\'s checklist is a file its reader can open (#4410)', () =
     expect(at(fs.readFileSync(/file=(\S+)/.exec(cli.stdout)![1]!, 'utf8'))).toBe(at(fs.readFileSync(m.readers[0]!.file!, 'utf8')));
   });
 });
+
+describe('READER lines', () => {
+  // The lead reads each brief from the line itself instead of looking for it under --out.
+  test('a rendered reader names its brief file, which exists; an unrendered one names none', () => {
+    const { dir, env } = repo();
+    const out = path.join(dir, '.state/run/p1');
+    const planned = bin(dir, env, ['pass', '--base', 'main', '--out', out, '--pass', 'p1', '--', '--depth-floor', 'full']);
+    expect(planned.status, planned.stdout + planned.stderr).toBe(0);
+    expect(planned.stdout).toMatch(/^READER: red-team .*state=planned/m);
+    expect(planned.stdout).not.toMatch(/^READER: .* brief=/m);
+    const staged = bin(dir, env, ['stage', '--manifest', path.join(out, 'pass-manifest.json'), '--stage', 'red-team']);
+    expect(staged.status, staged.stdout + staged.stderr).toBe(0);
+    const brief = /^READER: red-team .* brief=(\S+)/m.exec(staged.stdout)?.[1];
+    expect(brief, staged.stdout).toBeDefined();
+    expect(fs.existsSync(brief!)).toBe(true);
+  });
+});

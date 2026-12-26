@@ -803,6 +803,18 @@ describe('ARTIFACTS_SYNC attention lines (sync status table)', () => {
     }
   });
 
+  test('the notice has the agent run the read-only status check itself and never pass the command on', () => {
+    const gh = syncHome(status('blocked'));
+    try {
+      const out = runStart([], { GSTACK_HOME: gh });
+      const notice = out.match(/^GSTACK_INSTRUCTION_BEGIN: artifacts-sync-attention .*\n([\s\S]*?)^GSTACK_INSTRUCTION_END$/m)?.[1] ?? '';
+      expect(notice).toContain('Run the read-only `--status` command it names yourself');
+      expect(notice).toContain('Never pass the command on');
+    } finally {
+      fs.rmSync(gh, { recursive: true, force: true });
+    }
+  });
+
   test('attention lines carry no status text, artifact path or bare helper name', () => {
     const leak = ['ghp', 'abcdefghij1234567890abcdef1234567890'].join('_');
     const gh = syncHome(status('held', {

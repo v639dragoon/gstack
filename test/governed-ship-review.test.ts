@@ -425,3 +425,7 @@ test.each(['xhigh', 'max', 'ultra'])('B4: governed budget refuses %s from the mo
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain('effort must be low, medium or high');
 });
+
+test('the governed ship guide takes its diff manifest against origin/<base>', () => {
+  expect(fs.readFileSync(path.join(checkout, 'ship/sections/governor.md'), 'utf8')).toContain('gstack-diff-manifest origin/<base> [<RUN_ID>]');
+});

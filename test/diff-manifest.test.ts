@@ -17,7 +17,7 @@
  * explains test/diff-scope.test.ts's migration-case failures on that machine.)
  */
 import { describe, test, expect, afterAll } from 'bun:test';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync, existsSync } from 'fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync, existsSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
@@ -360,5 +360,21 @@ describe('gstack-diff-manifest', () => {
     const second = runManifest(repo.dir, repo.home, ['main', 'run-two']);
     expect(second.vars.MANIFEST_PATH).toBe(first.vars.MANIFEST_PATH);
     expect(JSON.parse(readFileSync(second.vars.MANIFEST_PATH, 'utf8')).run_id).toBe('run-two');
+  });
+});
+
+describe('gstack-diff-manifest arguments', () => {
+  test('--help and -h print usage, an unknown option exits 64, neither writes a manifest; a base ref still works', () => {
+    const { dir, home } = createRepo(['docs/notes.md']);
+    const written = () => readdirSync(home, { recursive: true }).map(String).filter(p => p.includes('manifests'));
+    for (const flag of ['--help', '-h']) {
+      const help = runManifest(dir, home, [flag]);
+      expect([help.status, help.stdout.startsWith('Usage: gstack-diff-manifest')]).toEqual([0, true]);
+    }
+    expect(runManifest(dir, home, ['--base']).status).toBe(64);
+    expect(written()).toEqual([]);
+    const real = runManifest(dir, home, ['main']);
+    expect(real.status).toBe(0);
+    expect(existsSync(real.vars.MANIFEST_PATH!)).toBe(true);
   });
 });
