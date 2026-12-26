@@ -625,7 +625,7 @@ export function admitReviewStart(marker: string, reservation: string | undefined
     if (l.stopped) throw new BudgetError('BUDGET_CAP_REACHED', resultLine('gstack-review-log', 'BUDGET_CAP_REACHED', `run ${l.run} stopped at Step ${l.stopped.step}: ${l.stopped.reason}`), 1);
     if (!reservation) {
       // Name what is open, never pick one: the caller knows which reader it is starting, this does not.
-      const open = l.reservations.filter(x => x.kind === 'dispatch' && x.state === 'open' && x.roles?.some(r => r !== 'docs')).map(x => `--reservation ${x.id} (${x.roles!.join(',')})`);
+      const open = l.reservations.filter(x => x.kind === 'dispatch' && (x.state === 'open' || (x.state === 'consumed' && (x.starts?.length ?? 1) < (x.roles?.length ?? 1))) && x.roles?.some(r => r !== 'docs')).map(x => `--reservation ${x.id} (${x.roles!.join(',')})`);
       throw new BudgetError('BUDGET_CHECK_SKIPPED', resultLine('gstack-review-log', 'BUDGET_CHECK_SKIPPED', `no --reservation under the ${l.cap} cap of run ${l.run}; ${open.length ? `open now: ${open.join(', ')}; pass the one checked for this reader, or ` : ''}${fix}`), 1);
     }
     const r = l.reservations.find(x => x.id === reservation);

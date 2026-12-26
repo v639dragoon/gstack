@@ -739,7 +739,7 @@ export async function runLanes(cwd: string, list: { label: string; command: stri
   let next = 0;
   // A type check and a build both write the framework's generated types (.next/types), so they take turns; every other lane still overlaps.
   let generated: Promise<unknown> = Promise.resolve();
-  const takesTurns = (command: string) => /\b(?:typecheck|type-check|tsc|build)\b/.test(command);
+  const takesTurns = (command: string) => /\b(?:typecheck|type-check|tsc|build)\b(?!\.(?:test|spec)\b)/.test(command);
   const worker = async () => {
     while (next < list.length) {
       const i = next++;

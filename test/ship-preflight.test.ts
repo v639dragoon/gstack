@@ -243,7 +243,8 @@ describe('gstack-ship-preflight', () => {
       // The first lane ends only after the other lane has started (or after 10 s), then stays up for a second and fails.
       const held = `${first}=: ${first}; ${say('start first')}; n=0; while [ ! -e '${seen}' ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; sleep 1; ${say('end first')}; exit 1`;
       const next = `${second}=: ${second}; ${say('start second')}; ${pass}`;
-      const other = `other=${say('start other')}; touch '${seen}'; ${pass}`;
+      // A test file named after the build is no build: it overlaps too.
+      const other = `other=: test/build.test.ts; ${say('start other')}; touch '${seen}'; ${pass}`;
       const r = f.run(PREFLIGHT, ['--tests-only', '--base', 'main', '--lanes', 'parallel', '--lane', held, '--lane', next, '--lane', other]);
       const order = fs.readFileSync(log, 'utf8').trim().split('\n');
       expect(order.indexOf('start other'), order.join(', ')).toBeLessThan(order.indexOf('end first'));

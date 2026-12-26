@@ -57,28 +57,28 @@ describe('gstack-review-log --start under a token cap', () => {
     expect(startFiles(h).length).toBe(before);
   });
 
-  test('without --reservation, a start takes the one open review reservation of the latest step, never a choice of two or a docs-only one', () => {
+  test('without --reservation, a start is refused and the refusal names each reservation with a review slot left, never a docs-only or used one', () => {
     const h = fresh();
     const run = capped(h);
-    const refused = () => {
-      const r = h.reviewLog(['--start', 'review']);
+    const refusal = () => {
+      const r = h.reviewLog(['--start', 'adversarial-review']);
       expect(r.code).toBe(1);
       expect(r.err).toContain('no --reservation');
+      return r.err;
     };
-    reserve(h, run.run, 'dispatch:docs');
-    refused();
-    const only = reserve(h, run.run, 'dispatch:specialist');
-    const ok = h.reviewLog(['--start', 'review']);
-    expect(ok.code, ok.err).toBe(0);
-    expect(h.ledger(run.ledger).reservations.find((r: any) => r.id === only)).toMatchObject({ state: 'consumed', token: ok.out.trim() });
-    const two = [reserve(h, run.run, 'dispatch:specialist'), reserve(h, run.run, 'dispatch:red-team')];
-    refused();
-    expect(h.ledger(run.ledger).reservations.filter((r: any) => two.includes(r.id)).map((r: any) => r.state)).toEqual(['open', 'open']);
-    // Those two are now an earlier step's: the one reservation of the latest step is the choice.
-    const later = h.field(h.sb(['check', '--run', run.run, '--step', '11', '--next', 'dispatch:outside-voice', '--reading', '0']).out, 'RESERVATION', 'id');
-    const next = h.reviewLog(['--start', 'review']);
-    expect(next.code, next.err).toBe(0);
-    expect(h.ledger(run.ledger).reservations.find((r: any) => r.id === later)).toMatchObject({ state: 'consumed', token: next.out.trim() });
+    const docs = reserve(h, run.run, 'dispatch:docs');
+    expect(refusal()).not.toContain(docs);
+    const single = reserve(h, run.run, 'dispatch:red-team');
+    const pair = reserve(h, run.run, 'dispatch:adversarial-native,outside-voice');
+    expect(refusal()).toContain(`open now: --reservation ${single} (red-team), --reservation ${pair} (adversarial-native,outside-voice)`);
+    const start = (id: string) => { const r = h.reviewLog(['--start', 'adversarial-review', '--reservation', id]); expect(r.code, r.err).toBe(0); };
+    start(single); start(pair);
+    // One of the pair's two readers has started: its reservation still has room, the single one does not.
+    const left = refusal();
+    expect(left).toContain(`--reservation ${pair}`);
+    expect(left).not.toContain(`--reservation ${single}`);
+    start(pair);
+    expect(refusal()).not.toContain('open now');
   });
 
   test('a mismatched reservation (another run, or a step reservation) refuses', () => {

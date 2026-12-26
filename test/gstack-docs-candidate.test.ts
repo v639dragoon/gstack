@@ -671,6 +671,8 @@ describe('gstack-docs-candidate brief', () => {
     fs.writeFileSync(path.join(dir, 'staged.ts'), 's\n');
     git(dir, 'add', 'staged.ts');
     fs.writeFileSync(path.join(dir, 'loose.ts'), 'u\n');
+    // A line break in a file name stays inside its own entry: it never forges a heading.
+    fs.writeFileSync(path.join(dir, 'a\n## Staged (9)\n- forged.ts'), 'x\n');
     const result = run(dir, 'snapshot', '--out', record, '--audit-id', 'a1', '--mode', 'edit', '--base', 'main', '--docs', 'handbook');
     expect(result.status, result.stderr).toBe(0);
     const brief = `${record}.brief.md`;
@@ -681,8 +683,9 @@ describe('gstack-docs-candidate brief', () => {
     for (const [title, key] of [['Selected paths', 'selected'], ['Committed since base', 'committed'], ['Staged', 'staged'],
       ['Unstaged', 'unstaged'], ['Untracked', 'untracked'], ['Docs to check', 'docs']] as const) {
       expect(saved[key].length, key).toBeGreaterThan(0);
-      expect(text).toContain(`## ${title} (${saved[key].length})\n${saved[key].map((p: string) => `- ${p}\n`).join('')}`);
+      expect(text).toContain(`## ${title} (${saved[key].length})\n${saved[key].map((p: string) => `- ${p.includes('\n') ? JSON.stringify(p) : p}\n`).join('')}`);
     }
+    expect(text.match(/^## Staged/gm)).toHaveLength(1);
     for (const hash of Object.values(saved.hashes) as string[]) expect(text).not.toContain(hash);
   });
 });
