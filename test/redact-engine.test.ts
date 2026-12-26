@@ -592,6 +592,19 @@ describe("PII patterns", () => {
     expect(ids("card 4111-1111-1111-1111")).toContain("pii.cc");
     expect(ids("reach me on +1 415 555 2671")).toContain("pii.phone.e164");
   });
+
+  // gstack's own <pid>-<epoch>[-<hex>] and docs-<epoch> ids hold phone-shaped, and sometimes Luhn-valid, digits.
+  test("run and audit ids are not phones or cards; a real number alone or after one still is", () => {
+    // 20009-1798269889 passes Luhn, so without the exemption it is a card too.
+    for (const id of ["20758-1798269889-07a20b00", "20009-1798269889", "docs-1798269889"]) {
+      expect([id, ids(`run ${id} done`)]).toEqual([id, []]);
+      expect([id, ids(`${id} +14155550123`)]).toEqual([id, ["pii.phone.e164"]]);
+      expect([id, ids(`${id} 4111111111111111`)]).toEqual([id, ["pii.cc"]]);
+    }
+    expect(ids("call +14155550123")).toEqual(["pii.phone.e164"]);
+    expect(ids("card 4111111111111111")).toEqual(["pii.cc"]);
+    expect(ids("call 415-555-0123")).toEqual(["pii.phone.e164"]);
+  });
 });
 
 describe("internal + legal patterns", () => {

@@ -79,6 +79,13 @@ describe('issue intent (pure)', () => {
     expect(ownRepoMentions(mentionsIn('Fixes garrytan/gstack#41'), undefined).map(x => [x.repo ?? '', x.issue])).toEqual([['garrytan/gstack', 41]]);
   });
 
+  test('"TODOS #N" cites a TODOS.md entry, never an issue; other references on the line still link', () => {
+    const found = (line: string) => mentionsIn(line).map(x => [x.issue, x.intent]);
+    for (const line of ['TODOS #12', 'see TODOS.md entry #12', 'TODOS #12, #13']) expect([line, found(line)]).toEqual([line, []]);
+    expect(found('Fixes #12')).toEqual([[12, 'fixes']]);
+    expect(found('TODOS #12, fixes #14')).toEqual([[14, 'refs']]);
+  });
+
   test('resolution: explicit --issue is closure, unreadable closure becomes Refs, a flake issue is never a plain Ref', () => {
     const links = resolveLinks(mentionsIn('Fixes #14\nFixes #15\nsee #40 and #16'), [16], n => n !== 15, [{ issue: 40, run: '7' }]);
     expect(links).toEqual({ fixes: [14, 16], refs: [15], flakes: [{ issue: 40, run: '7' }], cross: [], unreadable: [15] });

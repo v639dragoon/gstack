@@ -214,6 +214,19 @@ describe("gstack-post owns the redaction scan", () => {
     expect(run(["pr-comment", "12", "--body-file", "/b"], noVersion)).toBe(EXIT.confirm);
   });
 
+  test("an all-digit short commit id git resolves in this checkout is not a phone number; one git does not know still is", () => {
+    const respond = (c: Call) => c.cmd === "git" && c.args[0] === "rev-parse" && c.args.includes("--verify")
+      ? { status: c.args.includes("4155551234^{commit}") ? 0 : 1 }
+      : undefined;
+    const known = fakeEnv({ files: { "/b": "reverts 4155551234 on main\n" }, visibility: "public", respond });
+    expect(run(["pr-comment", "12", "--body-file", "/b"], known)).toBe(EXIT.posted);
+    expect(known.posts()).toHaveLength(1);
+    const unknown = fakeEnv({ files: { "/b": "reverts 4155550123 on main\n" }, visibility: "public", respond });
+    expect(run(["pr-comment", "12", "--body-file", "/b"], unknown)).toBe(EXIT.confirm);
+    expect(unknown.stdout()).toContain("RULE: pii.phone.e164 LINE: 1 PART: body");
+    expect(unknown.posts()).toEqual([]);
+  });
+
   test("a receipt's all-digit tree hash and GitHub run ids in prose or link text are not phone numbers; real numbers still are", () => {
     const clean = [
       "SHIP_RECEIPT: pr=3424 head=abc tree=704992822996",
@@ -401,31 +414,37 @@ describe("gstack-post owns the redaction scan", () => {
 
     const holds: Array<[string, string, string]> = [
       ["E.164 in prose", body(receipt(), "Call +14155552671 for the on-call."), "+14155552671"],
-      ["a session id in a json code block", body(receipt(), '```json\n{ "run": "1234567-1794900000-0a1b2c3d" }\n```'), '{ "run": "1234567'],
       ["a number in a plain code block", body(receipt(), "```\ncall 14155552671\n```"), "call 14155552671"],
       ["heads= on a line without a receipt prefix", body(receipt(), "heads=229446506618 ran"), "heads=229446506618"],
       ["a phone on a receipt line", body(receipt(), "CI_CARRY: none (call +1 415 555 0123)"), "CI_CARRY: none"],
       ["a 10-digit ci_carried run on a receipt line", body(receipt(), "SHIP_RECEIPT: pr=4480 ci_carried=free-tests:4155552671/1"), "SHIP_RECEIPT: pr=4480 ci_carried"],
       ["a receipt line inside a plain code block", body(receipt(), "```text\nSHIP_RECEIPT: pr=4480 ci_carried=phone:14155552671/1\n```"), "SHIP_RECEIPT: pr=4480 ci_carried=phone"],
       ["a receipt line inside a tilde code block", body(receipt(), "~~~\nCI_CARRY: accepted heads=229446506618\n~~~"), "CI_CARRY: accepted heads"],
-      ["a session id in the thread field", body(receipt({ thread: "1234567-1794900000-0a1b2c3d" })), '"thread": "1234567'],
       ["a phone in the run field", body(receipt({ run: "+14155552671" })), '"run": "+14155552671"'],
-      ["a session id without its random suffix", body(receipt({ run: "1234567-1794900000" })), '"run": "1234567-1794900000"'],
       ["a phone in the pregate field", body(receipt({ pregate: "requires-remote cleared, call 415-555-0100" })), "call 415-555-0100"],
     ];
-    holds.push(["hand-written one-line block", "## What changed\n\nOne fix.\n\n```gstack-ship-receipt\n" + JSON.stringify(receipt({ pregate: undefined, requires_remote: undefined, ci_carried: undefined })) + "\n```\n", '"run":"1234567']);
     for (const [name, text, needle] of holds) {
       const { code, phones, f } = post(text);
       expect([name, phones, code]).toEqual([name, [`RULE: pii.phone.e164 LINE: ${lineOf(foldSections(text), needle)} PART: body`], EXIT.confirm]);
       expect(f.posts()).toEqual([]);
     }
+    // The scanner knows a session id by its shape, so it is no phone number outside the receipt's run field either.
+    const ids = [
+      body(receipt(), '```json\n{ "run": "1234567-1794900000-0a1b2c3d" }\n```'),
+      body(receipt({ thread: "1234567-1794900000-0a1b2c3d" })),
+      body(receipt({ run: "1234567-1794900000" })),
+      "## What changed\n\nOne fix.\n\n```gstack-ship-receipt\n" + JSON.stringify(receipt({ pregate: undefined, requires_remote: undefined, ci_carried: undefined })) + "\n```\n",
+    ];
+    for (const text of ids) {
+      const { code, phones } = post(text);
+      expect([text, phones, code]).toEqual([text, [], EXIT.posted]);
+    }
   });
 
   // Value: protects=a gstack-receipt-runs block's session ids (/ship's earlier runs) post through pr-comment and pr-body without a pii.phone.e164
-  //   confirmation (gstack#4725), while a phone number in another field of the same line, a phone number, a truncated id or a session id under
-  //   another key, a non-canonical line, a line whose head is missing or not a 40-hex sha, an unclosed block and the same id in prose still need
-  //   one; fails_when=every /ship that rewrites a PR body holding earlier runs gets a false MEDIUM hold, or the exemption reaches past the exact
-  //   run value of a canonical runs line; why_new=the #4480 test covers only the gstack-ship-receipt block; seam=fake gh; no_claim=real gh
+  //   confirmation (gstack#4725), and so does the same session id anywhere else, because the scanner knows its shape, while a phone number in the run
+  //   field or another field of a runs line still needs one; fails_when=every /ship that rewrites a PR body holding earlier runs gets a false MEDIUM
+  //   hold, or the exemption reaches a phone number; why_new=the #4480 test covers only the gstack-ship-receipt block; seam=fake gh; no_claim=real gh
   test("a runs block's session ids are not phone numbers; a phone number anywhere else in or around the block still is", () => {
     const HEAD_A = "abc123abc123abc123abc123abc123abc123abcd";
     const HEAD_B = "def456def456def456def456def456def456def0";
@@ -449,31 +468,37 @@ describe("gstack-post owns the redaction scan", () => {
     const holds: Array<[string, string, string]> = [
       ["a phone number in reason on a line with a valid run", runsBlock(JSON.stringify({ head: HEAD_A, run: RUN_A, mark: "abandoned", by: "ops", reason: "call +14155552671" })), "call +14155552671"],
       ["a phone number as the run", runsBlock(JSON.stringify({ head: HEAD_A, run: "+14155552671" })), '"+14155552671"'],
-      ["a truncated session id", runsBlock(JSON.stringify({ head: HEAD_A, run: "4242424-1700000000" })), '"4242424-1700000000"'],
-      ["a session id under another key", runsBlock(JSON.stringify({ head: HEAD_A, run: "ship-1", grant: RUN_A })), RUN_A],
-      ["a session id nested under review_loop", runsBlock(JSON.stringify({ head: HEAD_A, review_loop: { run: RUN_A } })), RUN_A],
-      ["a non-canonical spaced line", runsBlock(`{ "head": "${HEAD_A}", "run": "${RUN_A}" }`), RUN_A],
-      ["a duplicated run key", runsBlock(`{"head":"${HEAD_A}","run":"${RUN_A}","run":"${RUN_B}"}`), RUN_A],
-      ["a line missing head", runsBlock(JSON.stringify({ version: "1.0.0.0", run: RUN_A })), RUN_A],
-      ["a head that is not a 40-hex sha", runsBlock(JSON.stringify({ head: "main", run: RUN_A })), RUN_A],
-      ["an unclosed runs block", `Body.\n\n\`\`\`gstack-receipt-runs\n${JSON.stringify({ head: HEAD_A, run: RUN_A })}\n`, RUN_A],
-      ["a session id in prose after the block", runsBlock(JSON.stringify({ head: HEAD_A, run: RUN_B })) + `\nRun ${RUN_A} failed.\n`, `Run ${RUN_A}`],
-      ["a runs block inside another fence", `Body.\n\n\`\`\`\`markdown\n\`\`\`gstack-receipt-runs\n${JSON.stringify({ head: HEAD_A, run: RUN_A })}\n\`\`\`\n\`\`\`\`\n`, RUN_A],
-      ["a session id in a json block", `Body.\n\n\`\`\`json\n${JSON.stringify({ head: HEAD_A, run: RUN_A })}\n\`\`\`\n`, RUN_A],
     ];
     for (const [name, text, needle] of holds) {
       const { code, phones, f } = post(["pr-comment", "1"], text);
       const line = text.split("\n").findIndex(l => l.includes(needle)) + 1;
       expect([name, [...new Set(phones)], code, f.posts()]).toEqual([name, [`RULE: pii.phone.e164 LINE: ${line} PART: body`], EXIT.confirm, []]);
     }
+    // The scanner knows a session id by its shape, so it is no phone number off a canonical runs line either.
+    const ids = [
+      runsBlock(JSON.stringify({ head: HEAD_A, run: "4242424-1700000000" })),
+      runsBlock(JSON.stringify({ head: HEAD_A, run: "ship-1", grant: RUN_A })),
+      runsBlock(JSON.stringify({ head: HEAD_A, review_loop: { run: RUN_A } })),
+      runsBlock(`{ "head": "${HEAD_A}", "run": "${RUN_A}" }`),
+      runsBlock(`{"head":"${HEAD_A}","run":"${RUN_A}","run":"${RUN_B}"}`),
+      runsBlock(JSON.stringify({ version: "1.0.0.0", run: RUN_A })),
+      runsBlock(JSON.stringify({ head: "main", run: RUN_A })),
+      `Body.\n\n\`\`\`gstack-receipt-runs\n${JSON.stringify({ head: HEAD_A, run: RUN_A })}\n`,
+      runsBlock(JSON.stringify({ head: HEAD_A, run: RUN_B })) + `\nRun ${RUN_A} failed.\n`,
+      `Body.\n\n\`\`\`\`markdown\n\`\`\`gstack-receipt-runs\n${JSON.stringify({ head: HEAD_A, run: RUN_A })}\n\`\`\`\n\`\`\`\`\n`,
+      `Body.\n\n\`\`\`json\n${JSON.stringify({ head: HEAD_A, run: RUN_A })}\n\`\`\`\n`,
+    ];
+    for (const text of ids) {
+      const { code, phones } = post(["pr-comment", "1"], text);
+      expect([text, phones, code]).toEqual([text, [], EXIT.posted]);
+    }
   });
 
-  // Value: protects=a /ship session id that also reads as a Luhn-valid card number (about 1 in 10) posts without a pii.cc confirmation when it is
-  //   the run of a runs-block line or of the ship receipt (gstack#4725, gstack#4480), while a card number in another field of the same line, a card
-  //   number as the run, and the same id in prose or in a json block still need one; fails_when=about one /ship body in ten still gets a false
-  //   MEDIUM hold, or the card exemption reaches past the exact run value; why_new=the runs-block and #4480 tests cover pii.phone.e164 only;
-  //   seam=fake gh; no_claim=real gh
-  test("a session id that reads as a card number is skipped only as the run of a runs line or the receipt", () => {
+  // Value: protects=a /ship session id that also reads as a Luhn-valid card number (about 1 in 10) posts without a pii.cc confirmation, in a runs-block
+  //   line, the ship receipt, prose or a json block (gstack#4725, gstack#4480), while a card number in another field of a runs line, or as the run,
+  //   still needs one; fails_when=about one /ship body in ten still gets a false MEDIUM hold, or the exemption reaches a card number;
+  //   why_new=the runs-block and #4480 tests cover pii.phone.e164 only; seam=fake gh; no_claim=real gh
+  test("a session id that reads as a card number posts; a card number in a runs line or the receipt still holds", () => {
     const HEAD_A = "abc123abc123abc123abc123abc123abc123abcd";
     const CARD_RUN = "4242405-1795338725-c32255b8";
     const DIGIT_RUN = "99999-1795338725-12345678";
@@ -494,13 +519,16 @@ describe("gstack-post owns the redaction scan", () => {
       ["a card number as a runs line's run", runsBlock(JSON.stringify({ head: HEAD_A, run: "4111111111111111" })), '"4111111111111111"'],
       ["a spaced card number as a runs line's run", runsBlock(JSON.stringify({ head: HEAD_A, run: "4111 1111 1111 1111" })), '"4111 1111'],
       ["a card number as the receipt's run", receiptBody("4111111111111111"), '"run": "4111111111111111"'],
-      ["the session id in prose after the block", runsBlock(JSON.stringify({ head: HEAD_A, run: DIGIT_RUN })) + `\nRun ${CARD_RUN} failed.\n`, `Run ${CARD_RUN}`],
-      ["the session id in a json block", `Body.\n\n\`\`\`json\n${JSON.stringify({ head: HEAD_A, run: CARD_RUN })}\n\`\`\`\n`, CARD_RUN],
     ];
     for (const [name, text, needle] of holds) {
       const p = post(["pr-comment", "1"], text);
       const line = text.split("\n").findIndex(l => l.includes(needle)) + 1;
       expect([name, [...new Set(p.cards())], p.code, p.f.posts()]).toEqual([name, [`RULE: pii.cc LINE: ${line} PART: body`], EXIT.confirm, []]);
+    }
+    // By its shape a session id is no card number in prose or a json block either.
+    for (const text of [runsBlock(JSON.stringify({ head: HEAD_A, run: DIGIT_RUN })) + `\nRun ${CARD_RUN} failed.\n`, `Body.\n\n\`\`\`json\n${JSON.stringify({ head: HEAD_A, run: CARD_RUN })}\n\`\`\`\n`]) {
+      const p = post(["pr-comment", "1"], text);
+      expect([text, p.cards(), p.code]).toEqual([text, [], EXIT.posted]);
     }
   });
 
