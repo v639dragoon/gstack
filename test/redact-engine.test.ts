@@ -604,6 +604,8 @@ describe("PII patterns", () => {
     expect(ids("call +14155550123")).toEqual(["pii.phone.e164"]);
     expect(ids("card 4111111111111111")).toEqual(["pii.cc"]);
     expect(ids("call 415-555-0123")).toEqual(["pii.phone.e164"]);
+    // A phone number in front of a timestamp, as recordings are named, is too long for a process id.
+    expect(ids("4155550123-1567957666.wav")).toContain("pii.phone.e164");
   });
 });
 

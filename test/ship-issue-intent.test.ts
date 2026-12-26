@@ -81,7 +81,7 @@ describe('issue intent (pure)', () => {
 
   test('"TODOS #N" cites a TODOS.md entry, never an issue; other references on the line still link', () => {
     const found = (line: string) => mentionsIn(line).map(x => [x.issue, x.intent]);
-    for (const line of ['TODOS #12', 'see TODOS.md entry #12', 'TODOS #12, #13']) expect([line, found(line)]).toEqual([line, []]);
+    for (const line of ['TODOS #12', 'see TODOS.md entry #12', 'TODOS #12, #13', 'TODOS #12, #13, and #14', 'TODOS #12 + #13']) expect([line, found(line)]).toEqual([line, []]);
     expect(found('Fixes #12')).toEqual([[12, 'fixes']]);
     expect(found('TODOS #12, fixes #14')).toEqual([[14, 'refs']]);
   });
