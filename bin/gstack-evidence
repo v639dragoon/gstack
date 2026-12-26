@@ -15,7 +15,9 @@
  *   gstack-evidence verify <bundle> [--rerun] [--out <file>] [--json]                   (plan E2)
  *
  * `run` is a TRANSPARENT wrapper: it streams the child's output through
- * unchanged, tees it to a 0600 log (2MB cap with a truncation marker), and
+ * unchanged, tees it to a 0600 log (2MB cap: a longer output keeps its start and
+ * its last 256KB around a truncation marker, since a test runner names its
+ * failures at the end), and
  * appends {ts, label, command, cmd_sha256, exit, duration_s, commit, tree,
  * dirty, wtree or wtree_changed, log_path, tests_ran} to ~/.gstack/projects/<slug>/<branch>-evidence.jsonl.
  *
@@ -91,7 +93,7 @@
  * in the ledger; it cannot prove that an expected lane ever ran.
  */
 
-import { existsSync, openSync, writeSync, closeSync, readdirSync, statSync, unlinkSync, chmodSync, readFileSync } from "fs";
+import { existsSync, openSync, writeSync, closeSync, ftruncateSync, readdirSync, statSync, unlinkSync, chmodSync, readFileSync } from "fs";
 import { isAuthoritativeForChannel, PROVENANCE_SPOOF_KEYS, stampToolProvenance } from "../lib/lab-provenance";
 import { mkdirpSync } from "../lib/fs-utils";
 import { join, dirname } from "path";
@@ -112,6 +114,8 @@ import { readTestLaneExceptions, testLaneExceptionText, type BoundLaneException 
 
 const BIN_DIR = dirname(Bun.fileURLToPath(import.meta.url));
 const LOG_MAX_BYTES = 2 * 1024 * 1024;
+/** The end of a longer output that its log keeps, inside LOG_MAX_BYTES. */
+const LOG_TAIL_BYTES = 256 * 1024;
 const LOG_PRUNE_DAYS = 30;
 
 interface EvidenceRecord {
@@ -163,7 +167,7 @@ interface EvidenceRecord {
   toolchain?: { node?: string };
 }
 
-/** Bytes of streamed output kept for the tests_ran parse (the 2MB log would truncate the summary). */
+/** Bytes of streamed output kept for the tests_ran parse (a log cut at 2MB has lost its middle). */
 const TAIL_MAX_BYTES = 64 * 1024;
 
 /**
@@ -199,6 +203,24 @@ class OutputTail {
   }
 }
 
+/** The last LOG_TAIL_BYTES of the output in the order it arrived, both streams together, and how much there was. */
+class LogEnd {
+  private readonly ring = Buffer.alloc(LOG_TAIL_BYTES);
+  total = 0;
+  push(chunk: Uint8Array): void {
+    const last = chunk.subarray(Math.max(0, chunk.byteLength - LOG_TAIL_BYTES));
+    const at = (this.total + chunk.byteLength - last.byteLength) % LOG_TAIL_BYTES;
+    this.ring.set(last.subarray(0, LOG_TAIL_BYTES - at), at);
+    this.ring.set(last.subarray(LOG_TAIL_BYTES - at), 0);
+    this.total += chunk.byteLength;
+  }
+  /** Only for an output longer than the ring. */
+  bytes(): Buffer {
+    const at = this.total % LOG_TAIL_BYTES;
+    return Buffer.concat([this.ring.subarray(at), this.ring.subarray(0, at)]);
+  }
+}
+
 /** The one spelling a lane label has in the ledger: run and record-ci write it, check reads it (`pnpm lint` is `pnpm_lint`, TRUT-7). */
 const ledgerLabel = (raw: string): string => raw.replace(/[^a-zA-Z0-9._-]/g, "_");
 
@@ -206,7 +228,7 @@ const ANSI = /\u001B\[[0-?]*[ -/]*[@-~]/g;
 const strip = (l: string) => l.replace(ANSI, "").replace(/\r$/, "");
 const count = (text: string, word: string): number => Number(new RegExp(`(\\d+) ${word}\\b`).exec(text)?.[1] ?? 0);
 
-/** The tests bun's last terminal summary in a run's log registered, skips included ("Ran N tests across M files"); 0 when the log or the summary is missing, or the log is incomplete (capped at LOG_MAX_BYTES or cut by a write failure), since its last summary need not be the run's. */
+/** The tests bun's last terminal summary in a run's log registered, skips included ("Ran N tests across M files"); 0 when the log or the summary is missing, or the log is incomplete (its middle left out at LOG_MAX_BYTES, or cut by a write failure), since a summary may be among the lost lines. */
 function registeredBunTests(logPath: string | undefined): number {
   let text = "";
   try { text = logPath ? readFileSync(logPath, "utf8") : ""; } catch { return 0; }
@@ -551,10 +573,14 @@ async function cmdRun(argv: string[]): Promise<number> {
 
   // Stream-tee: forward chunks as they arrive (never buffer — E2E logs are MBs).
   const tail = new OutputTail();
+  const end = new LogEnd();
   let logBytes = 0;
   let truncated = false;
+  let logFailed = false;
   const teeToLog = (chunk: Uint8Array) => {
-    if (!log || truncated) return;
+    if (!log || logFailed) return;
+    end.push(chunk);
+    if (truncated) return;
     try {
       if (logBytes + chunk.byteLength > LOG_MAX_BYTES) {
         const room = LOG_MAX_BYTES - logBytes;
@@ -566,10 +592,26 @@ async function cmdRun(argv: string[]): Promise<number> {
         logBytes += chunk.byteLength;
       }
     } catch {
-      truncated = true; // stop teeing on any write failure; console stream continues
-      try {
-        writeSync(log.fd, Buffer.from("\n\n[gstack-evidence: log ended early (write failure) — output continued on console]\n"));
-      } catch {}
+      logWriteFailed();
+    }
+  };
+  /** Stop writing the log on any write failure; the console stream continues. */
+  const logWriteFailed = () => {
+    logFailed = true;
+    try {
+      if (log) writeSync(log.fd, Buffer.from("\n\n[gstack-evidence: log ended early (write failure) — output continued on console]\n"));
+    } catch {}
+  };
+  /** Swap a cut log's last LOG_TAIL_BYTES for the output's own; a run killed before this keeps the log and marker teeToLog wrote. */
+  const keepEndInLog = () => {
+    if (!log || !truncated || logFailed) return;
+    try {
+      const last = end.bytes();
+      ftruncateSync(log.fd, LOG_MAX_BYTES - LOG_TAIL_BYTES);
+      writeSync(log.fd, Buffer.from(`\n\n[gstack-evidence: log truncated at 2MB — ${end.total - LOG_MAX_BYTES} bytes left out here, the last 256KB follow]\n`));
+      writeSync(log.fd, last);
+    } catch {
+      logWriteFailed();
     }
   };
   const pump = async (stream: ReadableStream<Uint8Array> | undefined, out: NodeJS.WriteStream, origin: "stdout" | "stderr") => {
@@ -612,6 +654,7 @@ async function cmdRun(argv: string[]): Promise<number> {
     }
   } finally {
     if (log) {
+      keepEndInLog();
       try {
         closeSync(log.fd);
       } catch {}

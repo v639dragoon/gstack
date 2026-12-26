@@ -130,6 +130,27 @@ describe('gstack-evidence run', () => {
     expect(fs.readFileSync(rec.log_path, 'utf-8')).toContain('log truncated at 2MB');
   });
 
+  test('a cut log keeps the start and the end of the output, where a test runner names its failures', () => {
+    const r = run(['run', '--label', 'big', '--', 'printf abc; sleep 0.3; seq 1 400000; until grep -q "log truncated at 2MB" "$GSTACK_EVIDENCE_LOG"; do sleep 0.1; done; echo "FAIL a.test.ts > the red case"; exit 3']);
+    expect(r.status).toBe(3);
+    const log = fs.readFileSync(records().pop().log_path, 'utf-8');
+    const [, head, left, tail] = /^([^]*)\n\n\[gstack-evidence: log truncated at 2MB — (\d+) bytes left out here, the last 256KB follow\]\n([^]*)$/.exec(log)!;
+    expect(r.stdout.startsWith(head)).toBe(true);
+    expect(r.stdout.endsWith(tail)).toBe(true);
+    expect(tail).toEndWith('FAIL a.test.ts > the red case\n');
+    expect(head.length + Number(left) + tail.length).toBe(r.stdout.length);
+    expect(head.length).toBe(2 * 1024 * 1024 - 256 * 1024);
+    expect(tail.length).toBe(256 * 1024);
+  });
+
+  test('a log of exactly 2MB is the output itself; one byte more is cut', () => {
+    const bytes = (n: number) => `yes 0123456 | head -c ${n}`;
+    const whole = run(['run', '--label', 'big', '--', bytes(2 * 1024 * 1024)]);
+    expect(fs.readFileSync(records().pop().log_path, 'utf-8') === whole.stdout).toBe(true);
+    run(['run', '--label', 'big', '--', bytes(2 * 1024 * 1024 + 1)]);
+    expect(fs.readFileSync(records().pop().log_path, 'utf-8')).toContain('log truncated at 2MB');
+  });
+
   test('logs older than 30 days are pruned opportunistically', () => {
     run(['run', '--label', 'tests', '--', 'echo ok']);
     const logsDir = path.dirname(records().pop().log_path);
