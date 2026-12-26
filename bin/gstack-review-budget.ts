@@ -243,7 +243,9 @@ if (command === 'plan') {
         })
         .filter((c: any) => {
           const zero = c?.cyclePlans?.['0'] ?? (c?.cycle === 0 ? c : null);
-          return zero?.branch === currentBranch && zero?.base === (m.base ?? null);
+          // `main` and `origin/main` name one base: a run planned under either spelling is the same unfinished run.
+          const plain = (b: unknown) => (typeof b === 'string' ? b.replace(/^origin\//, '') : null);
+          return zero?.branch === currentBranch && plain(zero?.base) === plain(m.base);
         })
         .sort((a: any, b: any) => {
           const aZero = a.cyclePlans?.['0'] ?? a;

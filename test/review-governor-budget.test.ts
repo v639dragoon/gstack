@@ -352,6 +352,14 @@ describe('review budgets', () => {
     writeFileSync(file, JSON.stringify(plan));
     expect(recordFindings(d, s, 'old', [['P2', 'testing'], ['P3', 'testing']])).toEqual(['blocks', 'note']);
   });
+  test('a run planned against main and one planned against origin/main share their unfinished repair cycles', () => {
+    const { d, s } = setup();
+    const on = (id: string, base: string) => { const p = manifest(d, 'C', id); writeFileSync(p, JSON.stringify({ ...JSON.parse(readFileSync(p, 'utf8')), base })); return p; };
+    expect(run(d, s, ['plan', on('A', 'main'), '--cycle', '0']).status).toBe(0);
+    expect(run(d, s, ['rerun-check', 'A', '--cycle', '0']).status).toBe(0);
+    expect(run(d, s, ['plan', on('B', 'origin/main'), '--cycle', '0']).stdout).toContain('CARRIED_FROM=A');
+    expect(run(d, s, ['plan', on('C', 'origin/release'), '--cycle', '0']).stdout).toMatch(/^CARRIED_FROM=$/m);
+  });
   test('unfinished repair cycles carry into a new run and exhaust the shared budget', () => {
     const { d, s } = setup();
     expect(spawnSync('git', ['checkout', '-b', 'feat/x'], { cwd: d, timeout: 30_000 }).status).toBe(0);

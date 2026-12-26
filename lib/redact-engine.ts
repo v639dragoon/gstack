@@ -354,10 +354,11 @@ function emailAllowed(
 
 /**
  * Ids gstack's own tools mint: <pid>-<epoch>[-<hex>] and docs-[slug-]<epoch>. The epoch is ten digits starting 15 to
- * 19, which no US number is; the digit prefix is four or more long with no leading 0 or +, which no country code is.
+ * 19, which no US number is; the pid is four to seven digits with no leading 0 or +,
+ * shorter than any full phone number, so "<phone>-<timestamp>" file names still report.
  * They are blanked, never skipped, for the phone and card rules, so a real number right after an id is still found.
  */
-const EPOCH_RUN_ID = /(?<![\w.+-])(?:[1-9]\d{3,9}|(?:docs|run|review|audit|ship)(?:-[a-z][a-z0-9]*)*)-1[5-9]\d{8}(?:-(?=[0-9a-f]*[a-f])[0-9a-f]{1,16})?(?!\w)/g;
+const EPOCH_RUN_ID = /(?<![\w.+-])(?:[1-9]\d{3,6}|(?:docs|run|review|audit|ship)(?:-[a-z][a-z0-9]*)*)-1[5-9]\d{8}(?:-(?=[0-9a-f]*[a-f])[0-9a-f]{1,16})?(?!\w)/g;
 const DIGIT_RULES = new Set(["pii.phone.e164", "pii.cc"]);
 
 export function scan(input: string, opts: ScanOptions = {}): ScanResult {
