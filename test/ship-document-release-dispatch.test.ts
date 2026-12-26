@@ -751,10 +751,10 @@ describe('documentation step guide rules', () => {
   test('the dispatch prompt sends the child to the brief and keeps it off the hash record', () => {
     const body = guide('ship/sections/documentation.md');
     expect(body).toContain('a 1 MB hash record you never print or Read');
-    expect(body).toContain('is in `<candidate-path>.brief.md`');
+    expect(body).toContain('is in `<candidate-path>.brief.txt`');
   });
 
   test('the spawned audit scope reads the brief, never the record', () => {
-    expect(guide('document-release/sections/audit-scope.md')).toContain('read `<candidate>.brief.md`, never the record itself');
+    expect(guide('document-release/sections/audit-scope.md')).toContain('read `<candidate>.brief.txt`, never the record itself');
   });
 });

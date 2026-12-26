@@ -585,7 +585,7 @@ describe('GSKI-1 #13: a missing run folder refuses the snapshot before any audit
     fs.mkdirSync(runDir);
     const ok = snapshot(['--out', path.join(runDir, 'docs-1.json'), '--run', path.join(runDir, 'record.md')]);
     expect(ok.status, ok.stderr).toBe(0);
-    expect(fs.readdirSync(runDir)).toEqual(['docs-1.json']);
+    expect(fs.readdirSync(runDir).sort()).toEqual(['docs-1.json', 'docs-1.json.brief.txt']);
     const section = fs.readFileSync(path.join(ROOT, 'ship', 'sections', 'documentation.md'), 'utf8');
     expect(section).toContain('`DOCS_RUN_FOLDER_MISSING`');
     expect(section).toMatch(/refuses[^.]*launched nothing: create the folder/);

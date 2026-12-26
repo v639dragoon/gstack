@@ -124,7 +124,7 @@ describe('gstack-docs-candidate', () => {
     expect(docs('handbook,app.ts,', 'my notes.md')).toEqual(['app.ts', 'handbook/guide.md', 'my notes.md']);
     expect(docs('a,b.md')).toEqual(['a,b.md']);
     fs.rmSync(record);
-    fs.rmSync(`${record}.brief.md`, { force: true });
+    fs.rmSync(`${record}.brief.txt`, { force: true });
     const spaced = run(dir, 'snapshot', '--out', record, '--audit-id', 'a1', '--mode', 'edit', '--base', 'main', '--docs', 'handbook app.ts');
     expect([spaced.status, spaced.stderr.trim()]).toEqual([1, 'gstack-docs-candidate: --docs "handbook app.ts" names no file or directory and holds whitespace: repeat --docs for each path, or separate paths with commas']);
     expect(fs.existsSync(record)).toBe(false);
@@ -675,7 +675,7 @@ describe('gstack-docs-candidate brief', () => {
     fs.writeFileSync(path.join(dir, 'a\n## Staged (9)\n- forged.ts'), 'x\n');
     const result = run(dir, 'snapshot', '--out', record, '--audit-id', 'a1', '--mode', 'edit', '--base', 'main', '--docs', 'handbook');
     expect(result.status, result.stderr).toBe(0);
-    const brief = `${record}.brief.md`;
+    const brief = `${record}.brief.txt`;
     expect(result.stdout).toContain(`CANDIDATE_BRIEF: ${brief}\n`);
     expect(fs.statSync(brief).mode & 0o777).toBe(0o600);
     const text = fs.readFileSync(brief, 'utf8');

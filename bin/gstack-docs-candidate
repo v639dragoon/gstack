@@ -647,7 +647,7 @@ function main(argv: string[]): void {
     const earlier = carryFile === undefined && !stoppedFiles.length ? {} : { earlier: chain };
     fs.writeFileSync(out, JSON.stringify({ ...record, ...audit, ...earlier }, null, 2) + '\n', { mode: 0o600 });
     // The record is mostly hashes (about 1 MB in a large repo). The child reads this brief: the same facts, only paths.
-    const brief = `${out}.brief.md`;
+    const brief = `${out}.brief.txt`;
     const section = (title: string, list: readonly string[]) => `\n## ${title} (${list.length})\n${list.map(p => `- ${/[\x00-\x1f]/.test(p) ? JSON.stringify(p) : p}`).join('\n') || '(none)'}\n`;
     fs.writeFileSync(brief, [`# Documentation audit brief\n\n- audit id: ${auditId}\n- mode: ${mode}\n- base: ${base}\n- head: ${now.head}\n- branch: ${now.branch || '(detached)'}\n- full record (hashes, for the parent's checks only, do not print it): ${out}\n`,
       section('Selected paths', selected), section('Committed since base', now.committed), section('Staged', now.staged), section('Unstaged', now.unstaged), section('Untracked', now.untracked), section('Docs to check', docs)].join(''), { mode: 0o600 });

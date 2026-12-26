@@ -77,7 +77,7 @@ Substitute literals and JSON-escape strings; blocked/invalid attempts have
 
 **Subagent prompt:**
 
-> Execute /document-release as a SPAWNED ship-owned subagent. Read `${HOME}/.claude/skills/gstack/document-release/SKILL.md` and its sections. Branch: `<branch>`, base: `<base>`. Candidate: `<candidate-path>`, a 1 MB hash record you never print or Read; everything you need from it is in `<candidate-path>.brief.md`. Audit id: `<audit-id>`. Mode: `<mode>`.
+> Execute /document-release as a SPAWNED ship-owned subagent. Read `${HOME}/.claude/skills/gstack/document-release/SKILL.md` and its sections. Branch: `<branch>`, base: `<base>`. Candidate: `<candidate-path>`, a 1 MB hash record you never print or Read; everything you need from it is in `<candidate-path>.brief.txt`. Audit id: `<audit-id>`. Mode: `<mode>`.
 >
 > In post-merge mode, the release-note source is `FRAGMENT_PATH`; audit it with the other permitted docs. VERSION and CHANGELOG remain protected.
 >

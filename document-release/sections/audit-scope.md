@@ -8,7 +8,7 @@ This subsection applies only to the caller's ship-owned audit request. Standalon
 invocations continue to Discovery and Steps 1–9 with their existing approval gates.
 
 **Inputs.** The dispatch prompt supplies branch, base SHA, candidate path (read
-`<candidate>.brief.md`, never the record itself), audit id and
+`<candidate>.brief.txt`, never the record itself), audit id and
 mode: `edit`, or `read-only` for a store-only release audit, where every needed
 correction becomes a blocker instead of an edit. Require the preamble's actual
 `SESSION_KIND: spawned` echo and these inputs. Missing marker, inputs or assets returns
