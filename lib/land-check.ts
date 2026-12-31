@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { missingApprovals } from './approval-citations';
+import { governedReaders } from './governed-readers';
 import { git, type QueueFailure } from '../crew/lib/ship-queue-gate';
 import { oldHolds, type OldHold } from './old-holds';
 import { CannotCheck, listFindings, mayDecide, namesSomeone, readEntries, type Close, type Entry, type Listed, type Look } from './pr-findings';
@@ -316,7 +317,7 @@ export function openQuestions(ctx: QueueContext, pr: string, pin: string, read?:
     if (keys.length) return { ok: false, lines, reason: `the description of #${pr} holds what looks like a key or password (line ${keys[0]!.line})`, fix: 'take it out of the description, and replace the key: it was public or shared from the moment it was posted' };
     if (open.length) return { ok: false, lines, reason: `${open.length} serious finding(s) open: ${open.map(o => o.listed.finding.id).join(', ')}`, fix: `fix each, then gstack-land-check close --pr ${pr} --id <id> --by <who> --fixed <commit> (review/second-look.md says what else a finding needs when its harm can't be undone)` };
     if (approvals.length) return { ok: false, lines, reason: `this change needs an approval the base asks for: ${approvals.map(a => a.split(':')[0]).join('; ')}`, fix: 'the owner approves it, and the description says so: Approved by <owner> <YYYY-MM-DD> via <link to the comment or review> for <class>@<digest>' };
-    return { ...look, lines };
+    return governedReaders(ctx, c, entries, pin, info.author?.login ?? '', undoStatement(info.body).harm, { ...look, lines });
   } catch (e) { return cannot(e); }
 }
 

@@ -9,6 +9,12 @@
       "file": "apple-release.md",
       "title": "Apple App Store / TestFlight release",
       "trigger": "releasing an Apple app to the App Store or TestFlight"
+    },
+    {
+      "id": "governed",
+      "file": "governed.md",
+      "title": "Governed repositories",
+      "trigger": "shipping in a repository whose base branch tracks .gstack-policy.json"
     }
   ]
 }
