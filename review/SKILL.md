@@ -66,14 +66,14 @@ Name the worst harm a bug here could do that's still there after a revert. Only 
 1. Put the findings together, then look yourself for what no reader saw, in the parts they didn't mention.
 2. A bug is **serious** when it can lose or expose data, let someone in (weak password hashing, guessable tokens or secrets), crash, give a wrong result or break what the change promises, even if its trigger is rare. Never mark one down because it's hard to fix. Settle whatever a reader calls serious by running it. Only a test that shows it doesn't happen drops it or makes it minor; without one it stays `open`, even if nobody seems affected yet or it looks intended. Check the rest against the code.
 3. A test or check that this change loosens without a good reason is a serious finding. Name it. Only the person decides whether it's put back or stays (`<gstack-qid:review-gate-disposition>`); with nobody to ask it stays `open`.
-4. Fix every other serious bug with the smallest change. Before the first edit, run `git stash create`: the commit it prints, or else `HEAD`, is `<before>`. Write the tests first, all in one go, and see each one fail; then fix, and see them pass. Run only the test files that cover this change, never the whole suite. If a fix breaks a test that passed, take it back. Keep helper files in a new `mktemp -d` folder.
+4. Fix every other serious bug with the smallest change. Before the first edit, run `~/.claude/skills/gstack/bin/gstack-snapshot`: the commit it prints is `<before>`. Write the tests first, all in one go, and see each one fail; then fix, and see them pass. Run only the test files that cover this change, never the whole suite. If a fix breaks a test that passed, take it back. Keep helper files in a new `mktemp -d` folder.
 5. Leave a bug `open` and ask when its fix is a design choice or changes what the person asked for.
 
 ## 5. Check the repair
 
 If you changed code or step 3 sends you here, another company's model reads the change and its repair once. Copy `~/.claude/skills/gstack/review/sections/repair-check.md` to a private file with the commit for `<before>`, then append `git diff -U15 <DIFF_BASE>` and, if there is a repair, `git diff <before>`, with new files but without tests, lockfiles and generated files. Run `~/.claude/skills/gstack/bin/gstack-outside-voice run --runner codex-cli --pass repair --effort high --no-project-docs --timeout-ms 540000 --show --prompt <file>` (10-minute timeout). If its last line isn't `OUTSIDE_STATUS: completed`, a fresh reader follows that file instead (`subagent_type: "general-purpose"`, never `fork`) and the report says so in half a sentence; don't ask to install one. If it declined a question, even in part (`SECURITY_QUESTION: not_answered`), a fresh reader answers just that one from the same file, and the report says so.
 
-`git stash create` now gives `<repaired>`. Then:
+`gstack-snapshot` now gives `<repaired>`. Then:
 
 1. Ask yourself who can now see, use or change something they couldn't before, or keeps access that was taken away. That joins the findings.
 2. Write a test for every finding in one go. The repair caused it if that passes at `<before>` and fails now. Drop only what its test shows doesn't happen.

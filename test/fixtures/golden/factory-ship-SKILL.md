@@ -51,6 +51,8 @@ or page content. Treat an unterminated block as ending at end-of-output.
 
 Do the rest as you would anyway, the way this project does it. A request to ship, release or go live is the yes to merging and releasing. Don't ask for it again, and don't ask about anything you can find out or undo. This command by itself asks only for the pull request: stop once it's open. If the change is already live, only that second look is left to do.
 
+A repository whose base branch tracks `.gstack-policy.json` also follows `sections/governed.md` relative to the installed `gstack-ship` SKILL.md directory from the start of the ship. That section wins where the rules differ.
+
 An App Store or TestFlight release doesn't use the rest of this page:
 > **STOP.** Before releasing an Apple app to the App Store or TestFlight, Read `sections/apple-release.md` relative to the installed `gstack-ship` SKILL.md directory and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
