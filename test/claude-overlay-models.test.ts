@@ -21,6 +21,8 @@ describe('resolveClaudeOverlay', () => {
     ['  Claude-Sonnet-5  ', 'sonnet-5', false],
     ['claude-fable-5-1', 'fable-5', false],
     ['claude-opus-5-5', 'claude', true],
+    ['claude-opus-5-6', 'claude', true],
+    ['claude-sonnet-5-6', 'claude', true],
     ['claude-opus-4-7-1', 'claude', true],
     ['claude-haiku-4-5', 'claude', true],
     ['claude-3-opus-20240229', 'claude', true],

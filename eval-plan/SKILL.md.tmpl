@@ -174,7 +174,8 @@ low-cost primary; historical frozen plans on `{{NEWEST_MODEL:sol}}` or prior Sol
 (docs/TESTING_INTERNALS.md#frontier-models-under-test). Judges: `{{NEWEST_MODEL:astra}}`
 for Claude and Gemini arms, `{{NEWEST_MODEL:opus}}` for Gemini-only or GPT arms (when `{{NEWEST_MODEL:neon}}` is an arm, use another third family such as `xai/grok-4.7` or a blind 3+-family panel for `labels-by:`). No arm, judge, reader or
 simulator may be gpt-4o, a model `lib/pricing.ts` marks `superseded_by`, or an unpriced
-older generation of a priced family such as `claude-opus-4-5`: `prereg
+older generation of a priced family such as `claude-opus-4-5` (one exception: an arm may be the
+model dohma runs in production, the control arm of a swap): `prereg
 --check` prints `MODEL_GENERATION: refused <model> role=<role> replacement=<model>` and
 exits 1 (`EVAL_MODEL_OLD_GENERATION`); `dry-run`, `pilot start` and `price-gate` refuse it too.
 A new run has no exception, a vendor's official judge or built-in model included. A study

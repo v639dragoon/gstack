@@ -70,15 +70,16 @@ describe('lib/pricing.ts generation marks', () => {
     const older: Record<string, string> = {
       'claude-opus-4-5': 'claude-opus-5-6', 'anthropic/claude-opus-4-6': 'claude-opus-5-6', 'claude-3-opus-20240229': 'claude-opus-5-6',
       'claude-sonnet-4-5-20250929': 'claude-sonnet-5-6', 'claude-3-5-sonnet-20241022': 'claude-sonnet-5-6', 'claude-3-5-haiku': 'claude-haiku-5-5',
-      'gpt-5.5': 'gpt-6.3-astra', 'openai/gpt-5.3-codex': 'gpt-6.3-astra', 'gpt-4.1': 'gpt-6.3-astra', 'gpt-4.1-mini': 'gpt-6-luna', 'gpt-5-nano': 'gpt-6-luna',
+      'gpt-5.2': 'gpt-6.3-astra', 'openai/gpt-5.3-codex': 'gpt-6.3-astra', 'gpt-4.1': 'gpt-6.3-astra', 'gpt-4.1-mini': 'gpt-6-luna', 'gpt-5-nano': 'gpt-6-luna',
       'o1': 'gpt-6.3-astra', 'o3-pro': 'gpt-6.3-astra', 'o3-mini': 'gpt-6-luna',
       'gemini-2.0-flash': 'gemini-3.8-flash', 'google/gemini-1.5-pro-002': 'gemini-4-neon', 'gemini-3-pro': 'gemini-4-neon',
     };
+    expect(hasPricing('gpt-5.2')).toBe(false);
     for (const [model, replacement] of Object.entries(older)) expect(currentReplacement(model), model).toBe(replacement);
     for (const current of ['claude-fable-5-2', 'claude-opus-5-7', 'gpt-6-terra', 'gpt-7', 'gemini-4-neon', 'gemini-3.7-flash', 'claude-haiku-6-0', 'deepseek-v3', 'gemini-embedding-2']) expect(currentReplacement(current), current).toBeNull();
-    expect(checkModelGenerations({ arms: ['claude-opus-5-6', 'claude-opus-4-5#plain'], judge: 'gpt-5.5' }).refused).toEqual([
+    expect(checkModelGenerations({ arms: ['claude-opus-5-6', 'claude-opus-4-5#plain'], judge: 'gpt-5.2' }).refused).toEqual([
       { model: 'claude-opus-4-5', role: 'arm', replacement: 'claude-opus-5-6' },
-      { model: 'gpt-5.5', role: 'judge', replacement: 'gpt-6.3-astra' },
+      { model: 'gpt-5.2', role: 'judge', replacement: 'gpt-6.3-astra' },
     ]);
   });
 
@@ -107,7 +108,10 @@ describe('lib/pricing.ts generation marks', () => {
       const newest = evalFrontier(key);
       expect(newest, key).toMatch(tier);
       expect(hasPricing(newest), newest).toBe(true);
-      for (const model of Object.keys(PRICING).filter(m => tier.test(m))) expect(currentReplacement(model), model).toBe(model === newest ? null : newest);
+      for (const model of Object.keys(PRICING).filter(m => tier.test(m))) {
+        // The fork keeps this explicit production control arm eligible.
+        expect(currentReplacement(model), model).toBe(model === newest || model === 'gpt-5.6-sol' ? null : newest);
+      }
     }
   });
 
