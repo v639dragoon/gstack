@@ -592,6 +592,32 @@ describe("PII patterns", () => {
     expect(ids("card 4111-1111-1111-1111")).toContain("pii.cc");
     expect(ids("reach me on +1 415 555 2671")).toContain("pii.phone.e164");
   });
+
+  // gstack's own <pid>-<epoch>[-<hex>] and docs-<epoch> ids hold phone-shaped, and sometimes Luhn-valid, digits.
+  test("run and audit ids are not phones or cards; a real number alone or after one still is", () => {
+    // 20009-1798269889 passes Luhn, so without the exemption it is a card too.
+    for (const id of ["20758-1798269889-07a20b00", "20009-1798269889", "docs-1798269889"]) {
+      expect([id, ids(`run ${id} done`)]).toEqual([id, []]);
+      expect([id, ids(`${id} +14155550123`)]).toEqual([id, ["pii.phone.e164"]]);
+      expect([id, ids(`${id} 4111111111111111`)]).toEqual([id, ["pii.cc"]]);
+    }
+    expect(ids("call +14155550123")).toEqual(["pii.phone.e164"]);
+    expect(ids("card 4111111111111111")).toEqual(["pii.cc"]);
+    expect(ids("call 415-555-0123")).toEqual(["pii.phone.e164"]);
+    // A phone number in front of a timestamp, as recordings are named, is too long for a process id.
+    expect(ids("4155550123-1567957666.wav")).toContain("pii.phone.e164");
+  });
+
+  // Blacksmith's bot ends pull request bodies with such a link, so every later edit of the body was refused.
+  test("the expiry time in a signed link is not a phone; the same digits elsewhere, or a phone in a link, still are", () => {
+    for (const link of ["https://x.test/run?expires=1800907569&pr=1", "https://x.test/run?a=1&Expires=1800907569", "https://x.test/run?a=1&amp;expires=1800907569&amp;b=2"]) {
+      expect([link, ids(link)]).toEqual([link, []]);
+      expect([link, ids(`${link} +14155550123`)]).toEqual([link, ["pii.phone.e164"]]);
+    }
+    expect(ids("call 1800907569")).toContain("pii.phone.e164");
+    expect(ids("https://x.test/run?expires=4155550123")).toContain("pii.phone.e164");
+    expect(ids("https://x.test/run?phone=1800907569")).toContain("pii.phone.e164");
+  });
 });
 
 describe("internal + legal patterns", () => {

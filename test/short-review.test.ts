@@ -53,7 +53,7 @@ describe('/review', () => {
   });
 
   test('another company reads the finished repair, a fresh reader stands in without one, and later fixes are read again', () => {
-    const order = ['git stash create', '## 5. Check the repair', '--finish <token>'].map(at);
+    const order = ['bin/gstack-snapshot', '## 5. Check the repair', '--finish <token>'].map(at);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     const check = skill.slice(skill.indexOf('## 5. Check the repair'), skill.indexOf('## 6. '));
     expect(check).toContain('`subagent_type: "general-purpose"`, never `fork`');

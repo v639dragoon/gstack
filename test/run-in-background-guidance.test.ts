@@ -34,6 +34,13 @@ describe('generated Codex plan-review shell invocation', () => {
 
   function fixture() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gstack-codex-plan-shell-'));
+    for (const args of [['init', '-q'], ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'seed', '--allow-empty']]) {
+      const git = spawnSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 10_000 });
+      if (git.status !== 0) throw new Error(git.stderr);
+    }
+    // The shim binaries and test data are sidecars. A clean fixture lets the
+    // gate logger fingerprint the real HEAD without simulating Git's output.
+    fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '\n/*\n');
     const bin = path.join(dir, 'bin');
     fs.mkdirSync(bin);
     const prompt = path.join(dir, 'review-prompt.txt');
@@ -51,7 +58,6 @@ describe('generated Codex plan-review shell invocation', () => {
     fs.writeFileSync(stale, 'FOREIGN OLD REVIEW\n');
     fs.writeFileSync(staleError, 'FOREIGN OLD ERROR\n');
     const writeBin = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), '#!/bin/sh\n' + body, { mode: 0o755 });
-    writeBin('git', 'printf "%s\\n" "$FAKE_REPO"\n');
     writeBin('mktemp', `
 if [ "$FAKE_MKTEMP_FAIL" = 1 ]; then exit 42; fi
 p=$(${quote(Bun.which('mktemp')!)} "$@") || exit 1
@@ -81,7 +87,7 @@ fi
 exec ${quote(Bun.which('cat')!)} "$@"
 `);
     const run = (id: string, code = 0, errexit = false, mktempFailure = false, catFailure = false) => {
-      const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}`, FAKE_REPO: dir,
+      const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}`,
         FAKE_CREATED: created, FAKE_CALLS: calls, FAKE_REVIEW_ID: id,
         FAKE_CODEX_STATUS: String(code), FAKE_MKTEMP_FAIL: mktempFailure ? '1' : '0',
         FAKE_CAT_FAIL: catFailure ? '1' : '0', TMPDIR: dir, CODEX_HOME: dir, GSTACK_CODEX_MODEL: '',
@@ -89,7 +95,8 @@ exec ${quote(Bun.which('cat')!)} "$@"
         CODEX_THREAD_ID: '', CODEX_SANDBOX: '', CLAUDECODE: '1', GSTACK_ACTIVE_HOST: 'claude' };
       // Each displayed block gets a fresh shell, as separate Bash tool calls do.
       return blocks.map(block => spawnSync('bash', ['-c', (errexit ? 'set -e\n' : '') + block.replace("'<prepared-prompt-file>'", quote(prompt))], {
-        cwd: dir, env, encoding: 'utf8', timeout: 3_000,
+        // Allow fixture-side tree stamping and log cleanup after the mock CLI exits.
+        cwd: dir, env, encoding: 'utf8', timeout: 30_000,
       }));
     };
     // #2914: the selected model and its source are printed before the paid call.
@@ -174,7 +181,7 @@ const GENERATED_WITH_GUIDANCE = [
   'design-consultation/sections/proposal-and-preview.md',
   'office-hours/sections/second-opinion.md',
   'office-hours/sections/design-and-handoff.md',
-  'plan-design-review/SKILL.md',
+  'plan-design-review/sections/outside-voices.md',
 ];
 
 // The inverted, post-2.1.198-inert phrasings. Checked across every generated

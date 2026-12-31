@@ -51,13 +51,13 @@ function readSkillUnion(skill: string): string {
   return t;
 }
 
-function readCodexSkillUnion(skill: string): string {
+function readCodexSkillUnion(skill: string, readSection = (_file: string, text: string) => text): string {
   const dir = path.join(CODEX_OUT, '.agents', 'skills', `gstack-${skill}`);
   const sections = path.join(dir, 'sections');
   return fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8')
     + (fs.existsSync(sections) ? fs.readdirSync(sections).sort()
       .filter(file => file.endsWith('.md'))
-      .map(file => '\n' + fs.readFileSync(path.join(sections, file), 'utf-8')).join('') : '');
+      .map(file => '\n' + readSection(file, fs.readFileSync(path.join(sections, file), 'utf-8'))).join('') : '');
 }
 
 describe('SKILL.md command validation', () => {
@@ -798,11 +798,23 @@ describe('Codex skill', () => {
     }
   });
 
-  test('codex-host review keeps a Claude outside voice, and codex-host ship runs no outside voice', () => {
+  test('codex-host review keeps a Claude outside voice, and only governed ship invokes Codex', () => {
     const content = readCodexSkillUnion('review');
     expect(content).not.toMatch(/codex\s+(?:exec|review)\s/);
     expect(content).toContain('gstack-claude-code');
-    expect(readCodexSkillUnion('ship')).not.toMatch(/codex\s+(?:exec|review)\s|gstack-review-log --start/);
+    const governedCall = '`gstack-codex-probe run-with-timeout --effort <effort> --request-effort <effort> 1800 codex exec - -s read-only '
+      + '--model <resolved-model> -c \'skills.include_instructions=false\' -o <reply>`';
+    let governedCommands = 0;
+    const ship = readCodexSkillUnion('ship', (file, section) => {
+      if (file !== 'governed.md') return section;
+      const baseGate = section.indexOf('With `GOVERNED=no` use the main page.');
+      expect(baseGate).toBeGreaterThan(-1);
+      expect(section.indexOf(governedCall)).toBeGreaterThan(baseGate);
+      governedCommands++;
+      return section.replace(governedCall, '');
+    });
+    expect(governedCommands).toBe(1);
+    expect(ship).not.toMatch(/codex\s+(?:exec|review)\s|gstack-review-log --start/);
   });
 
   test('codex review invocations avoid the prompt plus --base argument shape', () => {

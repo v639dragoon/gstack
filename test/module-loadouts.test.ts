@@ -84,6 +84,8 @@ describe('modules/loadouts.json', () => {
   test('model ids normalize and map to rungs', () => {
     expect(normalizeModelId(' Anthropic/Claude-Haiku-5-5[1m] ')).toBe('claude-haiku-5-5');
     expect(rungFor(manifest, 'anthropic/claude-opus-5-5')).toBe('strong');
+    expect(rungFor(manifest, 'anthropic/claude-opus-5-6')).toBe('strong');
+    expect(rungFor(manifest, 'anthropic/claude-sonnet-5-6')).toBe('strong');
     expect(rungFor(manifest, 'anthropic/claude-haiku-5-5')).toBe('mid');
     expect(rungFor(manifest, 'deepseek/deepseek-v4.1-flash-1017')).toBe('light');
     expect(rungFor(manifest, 'zai/glm-5.3-flash')).toBe('light');
@@ -99,6 +101,11 @@ describe('modules/loadouts.json', () => {
     expect(rungFor(manifest, 'some-new-model')).toBe('unknown');
     expect(rungFor(manifest, 'constructor')).toBe('unknown');
     for (const model of MODEL_CATALOG) expect(rungFor(manifest, model.model)).not.toBe('unknown');
+  });
+
+  test('GPT-6.3 Astra and GPT-6.2 Astra both match the frontier rung', () => {
+    expect(rungFor(manifest, 'gpt-6.3-astra')).toBe('frontier');
+    expect(rungFor(manifest, 'gpt-6.2-astra')).toBe('frontier');
   });
 
   test('a broken manifest names each problem', () => {
