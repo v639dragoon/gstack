@@ -18,7 +18,13 @@
  *        never-ask + two-way + marker → deny with auto-decided recommendation
  *          in reason. Mark tool_use_id so PostToolUse logs as 'auto-decided'.
  *        ask-only-for-one-way + two-way + marker → same as never-ask.
- *        always-ask, or no preference → pass through.
+ *        always-ask, or no preference → try step 5.
+ *   5. By type, only when the project (or global) preference
+ *      `ship-review-routine` is never-ask: a card that looks like a routine ship
+ *      or review question (lib/routine-question.ts), marker or not, comes back to
+ *      the session ONCE with the user's rule for answering those itself. The hook
+ *      never answers it. Sent again, the card goes out. An always-ask on the
+ *      question's own id, or a one-way registry entry, skips the reminder.
  *
  * Pass-through = exit 0 with empty stdout (or additionalContext-only output
  * when memory nuggets exist) — NEVER permissionDecision:'defer', whose
@@ -52,6 +58,7 @@ import { resolveStateRoot } from '../../../lib/state-root';
 import { readVersionedSlugCache } from '../../../lib/bin-context';
 import { logHookError as sharedLogHookError } from './hook-log';
 import { QID_MARKER_RE as MARKER_RE, parseQidMarker } from '../../../scripts/qid-marker';
+import { looksRoutine, ROUTINE_REMINDER } from '../../../lib/routine-question';
 
 interface HookStdin {
   session_id?: string;
@@ -61,6 +68,7 @@ interface HookStdin {
   tool_input?: {
     questions?: Array<{
       question?: string;
+      header?: string;
       options?: Array<string | { label?: string; description?: string }>;
       multiSelect?: boolean;
     }>;
@@ -365,6 +373,49 @@ function logAutoDecided(
   }
 }
 
+/** The preference id that turns the reminder on. */
+const ROUTINE_PREFERENCE = 'ship-review-routine';
+/** A card sent this soon after a reminder is the session's answer to it: let it through. */
+const REMINDER_ANSWER_MS = 5 * 60 * 1000;
+
+type Question = NonNullable<NonNullable<HookStdin['tool_input']>['questions']>[number];
+
+/**
+ * True when this card should come back to the session once with the user's rule.
+ * One reminder per card: the next card inside the window always goes out, so the
+ * hook can never hold a question back twice. Any doubt sends the card.
+ */
+function needsRoutineReminder(
+  questions: Question[],
+  slug: string,
+  sessionId: string | undefined,
+  registry: Record<string, RegistryEntry>,
+): boolean {
+  if (!sessionId || lookupPreference(slug, ROUTINE_PREFERENCE).preference !== 'never-ask') return false;
+  const routine = questions.every((q) => {
+    const text = q.question || '';
+    const id = parseQidMarker(text)?.id;
+    if (id && lookupPreference(slug, id).preference === 'always-ask') return false;
+    if (id && registry[id]?.door_type === 'one-way') return false;
+    return !q.multiSelect && looksRoutine({ id, header: q.header, question: text.replace(MARKER_RE, ''), options: optionLabels(q.options || []).map((label) => ({ label })) });
+  });
+  if (!routine) return false;
+  const file = path.join(stateRoot(), 'sessions', path.basename(sessionId), 'routine-reminder');
+  try {
+    if (fs.existsSync(file)) {
+      const age = Date.now() - fs.statSync(file).mtimeMs;
+      fs.rmSync(file);
+      if (age < REMINDER_ANSWER_MS) return false;
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '');
+    return true;
+  } catch (e) {
+    logHookError(`routine reminder not recorded, asking instead: ${(e as Error).message}`);
+    return false;
+  }
+}
+
 async function main(): Promise<void> {
   const raw = await readStdin();
   if (!raw.trim()) {
@@ -488,6 +539,12 @@ async function main(): Promise<void> {
         `[plan-tune auto-decide] ${d.id} → ${d.recommended} (your never-ask preference). Proceed with that option without re-prompting. Change with /plan-tune.`,
     );
     await deny(reasonLines.join('\n'));
+    return;
+  }
+
+  // Not decidable by id. A card that looks routine goes back once with the user's rule.
+  if (!('unresolved' in project) && needsRoutineReminder(questions, project.slug, stdin.session_id, registry)) {
+    await deny(ROUTINE_REMINDER);
     return;
   }
 
