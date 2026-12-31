@@ -2578,6 +2578,24 @@ describe('bin/gstack-context-checkpoint save + restore', () => {
     expect(pcNextText).toContain('POST_CLEAR_SAME_SECOND_DECISION');
     expect(pcNextText).not.toContain('PRE_CLEAR_DECISION_MUST_STAY_GONE');
   }, 25_000);
+
+  test('save stamps the Claude Code session that wrote it and drops a body-supplied one', () => {
+    const repo = initRepo('session-stamp', { origin: 'https://github.com/acme/session-stamp.git' });
+    const save = (body: string, session: string, at: string) => {
+      const file = path.join(tmp, 'body.md');
+      fs.writeFileSync(file, body);
+      const r = runHelper(['save', '--body-file', file], repo, { env: { CLAUDE_CODE_SESSION_ID: session, GSTACK_CHECKPOINT_TIMESTAMP: at } });
+      expect(r.status).toBe(0);
+      return fs.readFileSync(r.stdout.match(/^FILE=(.+)$/m)![1], 'utf-8').split('\n---\n')[0];
+    };
+    const forged = '---\nbranch: main\nsession_id: forged\n---\n\n## Working on: with frontmatter\n';
+    expect(save('## Working on: plain\n', 'sess-1', '20260101-000001')).toContain('\nsession_id: sess-1');
+    const stamped = save(forged, 'sess-2', '20260101-000002');
+    expect(stamped).toContain('\nsession_id: sess-2');
+    expect(stamped).not.toContain('forged');
+    expect(save(forged, '', '20260101-000003')).not.toContain('session_id:');
+    expect(save('## Working on: bad id\n', 'a b', '20260101-000004')).not.toContain('session_id:');
+  }, 25_000);
 });
 
 describe('seeded E2E fixture ownership via initContextSkillsSlug (#4194)', () => {

@@ -1992,6 +1992,11 @@ EOF
       fi
     fi
 
+    # Which Claude Code session saved this: gstack-context-resume reloads a session's own
+    # checkpoint by it after a compaction. A body-supplied value is always dropped.
+    SAVE_SESSION="${CLAUDE_CODE_SESSION_ID:-}"
+    case "$SAVE_SESSION" in *[!A-Za-z0-9._-]*) SAVE_SESSION="" ;; esac
+
     FIRST_LINE=$(head -n 1 "$BODY_TMP" 2>/dev/null | tr -d '\r' || true)
     if [ "$FIRST_LINE" = "---" ] && awk 'NR>1 && /^---[[:space:]]*$/ { f=1; exit } END { exit !f }' "$BODY_TMP" 2>/dev/null; then
       HAS_STATUS=$(awk 'NR==1{fm=1;next} fm&&/^---/{exit} fm&&/^status:/{f=1} END{print f+0}' "$BODY_TMP")
@@ -2001,13 +2006,14 @@ EOF
       HAS_MOD=$(awk 'NR==1{fm=1;next} fm&&/^---/{exit} fm&&/^files_modified:/{f=1} END{print f+0}' "$BODY_TMP")
       GSTACK_MOD_FILES="$MOD_FILES" awk -v st="$STATUS" -v br="$BRANCH" -v ts="$ISO_TS" -v dur="$SESSION_DURATION_S" \
           -v hst="$HAS_STATUS" -v hbr="$HAS_BRANCH" -v hts="$HAS_TS" -v hdur="$HAS_DUR" \
-          -v hmod="$HAS_MOD" -v cclr="$CLEAR_CARRY" -v cph="$CARRIED_PROMISES_HEAD" -v sseq="$SAVE_SEQ" '
+          -v hmod="$HAS_MOD" -v cclr="$CLEAR_CARRY" -v cph="$CARRIED_PROMISES_HEAD" -v sseq="$SAVE_SEQ" -v sess="$SAVE_SESSION" '
         NR == 1 { infm = 1; print; next }
         infm && /^---[[:space:]]*$/ {
           if (!hst) print "status: " st
           if (!hbr) print "branch: " br
           if (!hts) print "timestamp: " ts
           if (!hdur && dur != "unknown") print "session_duration_s: " dur
+          if (sess != "") print "session_id: " sess
           if (sseq > 0) print "save_seq: " sseq
           if (cclr) print "carry_forward: cleared"
           if (cph != "") print "carried_promises_head: " cph
@@ -2021,7 +2027,7 @@ EOF
           infm = 0
           next
         }
-        infm && (/^remote:/ || /^project_root:/ || /^worktree:/ || /^head:/ || /^carried_promises_head:/ || /^save_seq:/ || (cclr && /^carry_forward:/)) { next }
+        infm && (/^remote:/ || /^project_root:/ || /^worktree:/ || /^head:/ || /^carried_promises_head:/ || /^save_seq:/ || /^session_id:/ || (cclr && /^carry_forward:/)) { next }
         { print }
       ' "$BODY_TMP" > "$OUT_TMP" || { echo "gstack-context-checkpoint: failed to assemble checkpoint" >&2; exit 1; }
     else
@@ -2031,6 +2037,7 @@ EOF
         echo "branch: $BRANCH"
         echo "timestamp: $ISO_TS"
         [ "$SESSION_DURATION_S" = "unknown" ] || echo "session_duration_s: $SESSION_DURATION_S"
+        [ -z "$SAVE_SESSION" ] || echo "session_id: $SAVE_SESSION"
         [ "$SAVE_SEQ" -eq 0 ] || echo "save_seq: $SAVE_SEQ"
         [ "$CLEAR_CARRY" -eq 0 ] || echo "carry_forward: cleared"
         [ -z "$CARRIED_PROMISES_HEAD" ] || echo "carried_promises_head: $CARRIED_PROMISES_HEAD"
