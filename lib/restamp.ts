@@ -19,6 +19,7 @@
  * Policy comes from origin/<base> (lib/ship-policy.ts); repo-declared
  * commands run only with allowRepoCommands (the /ship flag).
  */
+import { postMergeVersionMode } from './version-mode';
 import { createHash } from 'node:crypto';
 import { spawnSync } from './spawn-sync';
 import * as fs from 'node:fs';
@@ -29,7 +30,7 @@ import { bunIsolationArgs } from './bun-isolation';
 import { checkChangelog, mergeChangelogs, parseChangelog, reheadChangelog } from './changelog-check';
 import { addWorktree, removeWorktree } from './git-worktree-lock';
 import { effectiveBump, foldIntoUnreleased, readFragments, type FragmentSet } from './changelog-fragments';
-import { releaseRefusal } from '../crew/lib/restamp-release';
+import { releaseRefusal } from './release-stamp-preflight';
 import { type ResultCodeName } from './result-codes';
 import { runScriptSync, wtreeFingerprint } from './script-invocation';
 import {
@@ -37,12 +38,10 @@ import {
   type LoadedPolicy, type QueueMode, type ShipPolicy,
 } from './ship-policy';
 import { bumpVersion, cmpVersion, extractVersion, fmtVersion, parseVersion, versionWidth, type Bump } from './version-source';
-
 export const JOURNAL_REL = '.gstack/tmp/restamp-journal.json';
 export const GATE_AHEAD_REL = '.gstack/tmp/gate-ahead.json';
 const BIN_DIR = path.resolve(import.meta.dir, '..', 'bin');
 const NPM_LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json'];
-
 export type StageName = 'restamp_command' | 'version' | 'release_tool' | 'changelog' | 'stamp_paths' | 'mirror' | 'apply';
 export interface JournalWrite { path: string; pre_sha256: string | null; post_sha256: string | null; applied: boolean }
 export interface StageRecord { name: StageName; status: 'pending' | 'done' | 'skipped' | 'failed'; detail?: string; writes?: JournalWrite[] }
@@ -61,7 +60,7 @@ export interface RestampOptions {
   after?: { pr: string; ref?: string }; pr?: string; expectBase?: string; expectOrder?: string[]; was?: string;
   policyFrom: 'base' | 'head'; allowRepoCommands: boolean; dryRun: boolean; now?: Date; env?: NodeJS.ProcessEnv;
   gh?: (args: string[]) => { ok: boolean; out: string }; failAfter?: string; gateWorktree?: string; baseRef?: string;
-  /** Versions at release (crew/lib/restamp-release.ts): fold every fragment on the base, from a clean checkout of it. */ release?: boolean;
+  /** Explicit release folds base fragments from a clean checkout; a fragment README does not disable it. */ release?: boolean;
 }
 export interface RestampResult {
   status: 'stamped' | 'noop' | 'dry-run' | 'refused' | 'failed' | 'gate-ahead';
@@ -675,6 +674,7 @@ export function restamp(o: RestampOptions): RestampResult {
     const { loaded, label } = loadPolicy(o);
     if (loaded.errors.length) throw new Refusal(loaded.errors[0]!.code, `${SHIP_POLICY_PATH} (${label}): ${loaded.errors[0]!.message} at ${loaded.errors[0]!.path}; nothing written`);
     if (loaded.policy.bump === 'never' && !o.bump && !o.version) throw new Refusal('RESTAMP_VERSION_SOURCE', `${SHIP_POLICY_PATH} (${label}): bump never names no level; a release stamp passes --bump <level> or --version <X>; nothing written`);
+    if (!o.release && !loaded.policy.train && postMergeVersionMode(o.repoRoot)) throw new Refusal('RESTAMP_VERSION_SOURCE', 'post-merge VERSION mode claims no pre-merge slot; restamp is refused outside a configured train; nothing written');
     const commands = declaredCommands(loaded.policy);
     if (commands.length && !o.allowRepoCommands) {
       throw new Refusal('REPO_COMMANDS_NOT_ALLOWED', `repo commands not executed (pass --allow-repo-commands): ${commands.map(c => `${c.key}: ${c.command}`).join('; ')}; nothing written`, { commands });

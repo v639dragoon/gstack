@@ -5,6 +5,8 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fragmentSlug } from './changelog-fragments';
+import { postMergeVersionMode } from './version-mode';
 import { resolveBaseBranch } from './ship-policy';
 import { isLabSession } from './lab-provenance';
 import { redactFindingSpans, scan } from './redact-engine';
@@ -22,6 +24,7 @@ export const RELEASE_HELP = `gstack-ship-release — the version and the push of
   version --base <base> [--bump micro|patch|minor|major] [--version <v>] [--keep-current] [--accept-incomplete] [--why <text>] [--answer <owner's words>]
       picks the next free version and writes it (with --regen-digest --changelog), or says the project keeps none;
       --keep-current (or --version <current>) keeps VERSION; under bump ask a session no person answers needs --answer before a bump is written
+      with changelog.d/README.md, prints the branch fragment and bump level without writing release files or tags
   push --branch <branch> --sha <commit you tested> [--base <base>] [--step-timeout <s>]
       refuses when HEAD isn't that commit or the tree isn't clean, runs the project's pregate guards, scans every commit
       the remote doesn't have for keys, then pushes that commit (never by force) to branch.<branch>.pushRemote, else
@@ -64,6 +67,14 @@ export function version(argv: readonly string[], cwd: string): Report {
   const { flag, has } = flagReader(argv);
   const base = flag('--base')!;
   const r = new Report();
+  if (postMergeVersionMode(cwd)) {
+    const level = flag('--bump');
+    if (!LEVELS.includes(level as Bump)) return r.stop('BUMP_LEVEL needed (post-merge): rerun with --bump micro|patch|minor|major');
+    const branch = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
+    const fragment = `changelog.d/${fragmentSlug(branch)}.md`;
+    return r.add(`VERSION: skipped (post-merge; BUMP_LEVEL=${level}; keep VERSION, package.json, CHANGELOG.md and tags)`)
+      .next(`write or refresh ${fragment} with one frontmatter key, bump: ${level}, and no version or date heading`);
+  }
   const policy = shipPolicy(cwd, base);
   const fragment = fragmentPath(policy, cwd);
   if (policy?.queue_mode === 'stamp-at-merge' || fragment) return r.add(`VERSION: skipped (policy: ${fragment ? 'changelog_fragments' : 'queue_mode stamp-at-merge'}; the merge stamps it)`).next(fragment ? `write the changelog entry as ${fragment} (entry text only, no heading), never an [Unreleased] section` : 'write the CHANGELOG entry under ## [Unreleased]');
