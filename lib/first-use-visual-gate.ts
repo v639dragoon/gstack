@@ -41,6 +41,7 @@ import {
   type ImageInfo,
   type VisualImageFormat,
 } from './first-use-image';
+
 import { newestModel } from './model-families';
 
 export { MIN_SCREENSHOT_DIMENSION, VISUAL_IMAGE_EXTS, detectImageFormat, inspectImage, type ImageInfo, type VisualImageFormat };

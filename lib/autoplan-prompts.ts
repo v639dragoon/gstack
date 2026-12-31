@@ -192,11 +192,13 @@ export function sectionLoadFor(phase: ReviewPhase, scope: Scope, mode: 'full' | 
   const dir = path.join(ROOT, REVIEW_SKILL[phase], 'sections');
   const manifestFile = path.join(dir, 'manifest.json');
   // A one-page review skill has no manifest: its methodology is the whole SKILL.md.
-  const manifest = (fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : { sections: [] }) as { sections: Array<{ id: string; file: string; scope?: string; runner_only?: boolean }> };
+  const manifest = (fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : { sections: [] }) as { sections: Array<{ id: string; file: string; scope?: string; runner_only?: boolean; linked_from_section?: boolean }> };
   const detected = `ui=${scope.ui ? 'yes' : 'no'},dx=${scope.dx ? 'yes' : 'no'},source=${scopeSourceLabel(scope)}`;
   const loaded: string[] = [], skipped: string[] = [];
   let checklist: string | null = null;
   for (const s of manifest.sections) {
+    // Read where another section links to it, and autoplan runs its own outside readers.
+    if (s.linked_from_section) continue;
     const sectionScope = s.scope ?? 'always';
     if (!SECTION_SCOPES.includes(sectionScope as SectionScope)) throw new Error(`${REVIEW_SKILL[phase]}/sections/manifest.json: unknown scope ${JSON.stringify(sectionScope)} on ${s.id}`);
     if (s.runner_only) { if (mode === 'light') checklist = fs.readFileSync(path.join(dir, s.file), 'utf8'); continue; }

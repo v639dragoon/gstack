@@ -29,7 +29,7 @@ export const QA_ASSET_BLOCKER = 'If missing or unreadable, report a QA setup blo
  * render would exceed SKILL_BYTE_CEILING inlined (C4, #2777), learn, whose
  * on-demand taste section stays out of external skeletons, and benchmark, whose
  * hunt an ordinary page benchmark never needs. */
-const CARVED_ON_EVERY_HOST = ['ship', 'office-hours', 'review', 'learn', 'benchmark'];
+const CARVED_ON_EVERY_HOST = ['ship', 'office-hours', 'review', 'learn', 'benchmark', 'plan-design-review'];
 
 /** Hosts read at most this many UTF-8 bytes of one SKILL.md (~40K tokens). */
 export const SKILL_BYTE_CEILING = 160_000;
@@ -65,6 +65,8 @@ interface SectionEntry {
   scope?: 'always' | 'ui' | 'dx' | 'db' | 'perf' | 'security' | 'incident';
   /** Plan B4: a runner-profile section (the checklist) stays out of the Section index. */
   runner_only?: boolean;
+  /** A surrounding section links to this file at its point of use. */
+  linked_from_section?: boolean;
 }
 interface SectionManifest {
   skill: string;
@@ -158,7 +160,7 @@ export const SECTION_INDEX: ResolverFn = (ctx: TemplateContext, args?: string[])
     '|------|-------------------|',
   ];
   for (const s of manifest.sections) {
-    if (s.runner_only || ctx.modules?.excluded.has(`section:${skill}/${s.id}`)) continue;
+    if (s.runner_only || s.linked_from_section || ctx.modules?.excluded.has(`section:${skill}/${s.id}`)) continue;
     lines.push(`| ${s.trigger} | \`sections/${s.file}\` |`);
   }
   return lines.join('\n');

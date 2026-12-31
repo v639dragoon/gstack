@@ -354,6 +354,17 @@ function emailAllowed(
 
 // ── The scan ──────────────────────────────────────────────────────────────────
 
+/**
+ * Ids gstack's own tools mint: <pid>-<epoch>[-<hex>] and docs-[slug-]<epoch>. The epoch is ten digits starting 15 to
+ * 19, which no US number is; the pid is four to seven digits with no leading 0 or +,
+ * shorter than any full phone number, so "<phone>-<timestamp>" file names still report.
+ * They are blanked, never skipped, for the phone and card rules, so a real number right after an id is still found.
+ */
+const EPOCH_RUN_ID = /(?<![\w.+-])(?:[1-9]\d{3,6}|(?:docs|run|review|audit|ship)(?:-[a-z][a-z0-9]*)*)-1[5-9]\d{8}(?:-(?=[0-9a-f]*[a-f])[0-9a-f]{1,16})?(?!\w)/g;
+/** The expiry time in a signed link (`?expires=1800907569`), which bots put in pull request bodies: the same ten digits. */
+const EPOCH_EXPIRY = /(?<=[?&;]expires=)1[5-9]\d{8}(?!\w)/gi;
+const DIGIT_RULES = new Set(["pii.phone.e164", "pii.cc"]);
+
 export function scan(input: string, opts: ScanOptions = {}): ScanResult {
   return scanInternal(input, opts);
 }
@@ -413,11 +424,13 @@ function scanInternal(input: string, opts: ScanOptions, spans?: Map<Finding, Ori
   // finding. Every provider rule comes before the declaration rules in PATTERNS.
   const covered = new Set<string>();
 
+  const withoutRunIds = normalized.replace(EPOCH_RUN_ID, (id) => "x".repeat(id.length)).replace(EPOCH_EXPIRY, (at) => "x".repeat(at.length));
   for (const pat of PATTERNS) {
     if (opts.only !== undefined && pat.id !== opts.only) continue;
     const re = new RegExp(pat.regex.source, withFlags(pat.regex.flags));
+    const text = DIGIT_RULES.has(pat.id) ? withoutRunIds : normalized;
     let m: RegExpExecArray | null;
-    while ((m = re.exec(normalized)) !== null) {
+    while ((m = re.exec(text)) !== null) {
       // Guard against zero-width matches looping forever.
       if (m.index === re.lastIndex) re.lastIndex++;
 

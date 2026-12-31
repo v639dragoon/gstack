@@ -655,6 +655,12 @@ function receiptIdSpans(text: string): Span[] {
   return spans;
 }
 
+/** All-digit abbreviated commit ids (10 to 12 digits) that git resolves to a commit in this checkout; a number git does not know still reports. */
+function digitCommitIds(env: PostEnv, texts: string[]): string[] {
+  const seen = new Set(texts.flatMap(t => [...t.matchAll(/(?<![\w+.-])\d{10,12}(?![\w-]|\.\d)/g)].map(m => m[0])));
+  return [...seen].slice(0, 20).filter(id => env.run("git", ["rev-parse", "--verify", "--quiet", `${id}^{commit}`]).status === 0);
+}
+
 function scanParts(parts: Array<[Part, string]>, vis: RepoVisibility, selfEmail: string | undefined, releaseVersions: string[]) {
   const found: Located[] = [];
   let oversize = false;
@@ -851,7 +857,8 @@ export function runPost(argv: string[], env: PostEnv, configBin = "gstack-config
     const vis = visibility(env, req, remote.kind, configBin);
     const email = env.run("git", ["config", "user.email"]);
     const hasQuad = parts.some(([, text]) => /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(text));
-    const { found, oversize } = scanParts(parts, vis, email.status === 0 ? email.stdout.trim() || undefined : undefined, hasQuad ? repoReleaseVersions(env) : []);
+    const ownIds = [...(hasQuad ? repoReleaseVersions(env) : []), ...digitCommitIds(env, parts.map(([, text]) => text))];
+    const { found, oversize } = scanParts(parts, vis, email.status === 0 ? email.stdout.trim() || undefined : undefined, ownIds);
     env.out(`REPO_VISIBILITY: ${vis}\n`);
     const calloutLines = req.attribute ? attributionCallout(req.attribute).split("\n").length - 1 : 0;
     const line = (m: Located) => {
@@ -877,7 +884,7 @@ export function runPost(argv: string[], env: PostEnv, configBin = "gstack-config
         env.out(`TOKEN: ${token}\n`);
         env.err(req.confirm
           ? "gstack-post: the text, destination or findings changed since that token; nothing was posted. Ask about these findings again.\n"
-          : "gstack-post: MEDIUM findings; nothing was posted. Ask the user about each finding; to post these exact bytes, rerun with --confirm <token>. Any edit needs a new scan.\n");
+          : "gstack-post: MEDIUM findings; nothing was posted. Open each line first: a number you or a tool wrote as an id (a run, an issue, a commit) is not private, so reword or drop it in your file and post again. Ask the user about each finding that is left; to post these exact bytes, rerun with --confirm <token>. Any edit needs a new scan.\n");
         return EXIT.confirm;
       }
     }
