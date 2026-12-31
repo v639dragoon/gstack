@@ -1,0 +1,1 @@
+Repositories that opt into governed shipping get a Codex read on every pull request and an attack read for the riskiest changes. Ship opens a draft for review, and the merge check verifies the required reads against the pull request head.

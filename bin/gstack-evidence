@@ -15,7 +15,9 @@
  *   gstack-evidence verify <bundle> [--rerun] [--out <file>] [--json]                   (plan E2)
  *
  * `run` is a TRANSPARENT wrapper: it streams the child's output through
- * unchanged, tees it to a 0600 log (2MB cap with a truncation marker), and
+ * unchanged, tees it to a 0600 log (2MB cap: a longer output keeps its start and
+ * its last 256KB around a truncation marker, since a test runner names its
+ * failures at the end), and
  * appends {ts, label, command, cmd_sha256, exit, duration_s, commit, tree,
  * dirty, wtree or wtree_changed, log_path, tests_ran} to ~/.gstack/projects/<slug>/<branch>-evidence.jsonl.
  *
@@ -91,7 +93,7 @@
  * in the ledger; it cannot prove that an expected lane ever ran.
  */
 
-import { openSync, writeSync, closeSync, readdirSync, statSync, unlinkSync, chmodSync, readFileSync } from "fs";
+import { openSync, writeSync, closeSync, ftruncateSync, readdirSync, statSync, unlinkSync, chmodSync, readFileSync } from "fs";
 import { isAuthoritativeForChannel, PROVENANCE_SPOOF_KEYS, stampToolProvenance } from "../lib/lab-provenance";
 import { mkdirpSync } from "../lib/fs-utils";
 import { join, dirname } from "path";
@@ -113,6 +115,8 @@ import { readTestLaneExceptions, testLaneExceptionText, type BoundLaneException 
 
 const BIN_DIR = dirname(Bun.fileURLToPath(import.meta.url));
 const LOG_MAX_BYTES = 2 * 1024 * 1024;
+/** The end of a longer output that its log keeps, inside LOG_MAX_BYTES. */
+const LOG_TAIL_BYTES = 256 * 1024;
 const LOG_PRUNE_DAYS = 30;
 
 interface EvidenceRecord {
@@ -161,9 +165,10 @@ interface EvidenceRecord {
   tool_channel?: "stable" | "lab";
   lab_name?: string;
   tool_sha?: string;
+  toolchain?: { node?: string };
 }
 
-/** Bytes of streamed output kept for the tests_ran parse (the 2MB log would truncate the summary). */
+/** Bytes of streamed output kept for the tests_ran parse (a log cut at 2MB has lost its middle). */
 const TAIL_MAX_BYTES = 64 * 1024;
 const PLAYWRIGHT_START = /^Running (\d+) tests? using \d+ workers?(?:, shard \d+ of \d+)?(?:, shuffle seed \d+)?$/;
 
@@ -201,6 +206,24 @@ class OutputTail {
   }
 }
 
+/** The last LOG_TAIL_BYTES of the output in the order it arrived, both streams together, and how much there was. */
+class LogEnd {
+  private readonly ring = Buffer.alloc(LOG_TAIL_BYTES);
+  total = 0;
+  push(chunk: Uint8Array): void {
+    const last = chunk.subarray(Math.max(0, chunk.byteLength - LOG_TAIL_BYTES));
+    const at = (this.total + chunk.byteLength - last.byteLength) % LOG_TAIL_BYTES;
+    this.ring.set(last.subarray(0, LOG_TAIL_BYTES - at), at);
+    this.ring.set(last.subarray(LOG_TAIL_BYTES - at), 0);
+    this.total += chunk.byteLength;
+  }
+  /** Only for an output longer than the ring. */
+  bytes(): Buffer {
+    const at = this.total % LOG_TAIL_BYTES;
+    return Buffer.concat([this.ring.subarray(at), this.ring.subarray(0, at)]);
+  }
+}
+
 /** The one spelling a lane label has in the ledger: run and record-ci write it, check reads it (`pnpm lint` is `pnpm_lint`, TRUT-7). */
 const ledgerLabel = (raw: string): string => raw.replace(/[^a-zA-Z0-9._-]/g, "_");
 
@@ -208,7 +231,7 @@ const ANSI = /\u001B\[[0-?]*[ -/]*[@-~]/g;
 const strip = (l: string) => l.replace(ANSI, "").replace(/\r$/, "");
 const count = (text: string, word: string): number => Number(new RegExp(`(\\d+) ${word}\\b`).exec(text)?.[1] ?? 0);
 
-/** The tests bun's last terminal summary in a run's log registered, skips included ("Ran N tests across M files"); 0 when the log or the summary is missing, or the log is incomplete (capped at LOG_MAX_BYTES or cut by a write failure), since its last summary need not be the run's. */
+/** The tests bun's last terminal summary in a run's log registered, skips included ("Ran N tests across M files"); 0 when the log or the summary is missing, or the log is incomplete (its middle left out at LOG_MAX_BYTES, or cut by a write failure), since a summary may be among the lost lines. */
 function registeredBunTests(logPath: string | undefined): number {
   let text = "";
   try { text = logPath ? readFileSync(logPath, "utf8") : ""; } catch { return 0; }
@@ -389,6 +412,29 @@ async function parseTestsRan(tail: string, exitCode: number): Promise<number | "
   return candidates.reduce((a, b) => (b.at > a.at ? b : a)).ran;
 }
 
+/** sha of the node runtime version, the executable input wtree cannot see. */
+function currentToolchain(): { node?: string } {
+  const out: { node?: string } = {};
+  try {
+    const r = spawnSync("node", ["--version"], { encoding: "utf8", timeout: 5000 });
+    if (r.status === 0 && r.stdout.trim()) out.node = r.stdout.trim();
+  } catch {}
+  return out;
+}
+
+/** True when the JSON documents differ ONLY in their top-level `version`. */
+export function versionOnlyChange(before: string, after: string): boolean {
+  try {
+    const a = JSON.parse(before), b = JSON.parse(after);
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) || Array.isArray(b)) return false;
+    const sortKeys = (v: any): any => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v;
+    const { version: _va, ...ra } = a; const { version: _vb, ...rb } = b;
+    return JSON.stringify(sortKeys(ra)) === JSON.stringify(sortKeys(rb));
+  } catch {
+    return false;
+  }
+}
+
 function warn(msg: string): void {
   console.error(`gstack-evidence: warning: ${msg}`);
 }
@@ -430,7 +476,9 @@ function ledgerPath(): { dir: string; file: string; logsDir: string } {
   const slugOut = runScriptSync(join(BIN_DIR, "gstack-slug"), [], { encoding: "utf-8", timeout: 30000 });
   const sm = (slugOut.stdout || "").match(/^SLUG=(.+)$/m);
   const bm = (slugOut.stdout || "").match(/^BRANCH=(.+)$/m);
-  const slug = sm ? sm[1].trim() : "unknown";
+  const repoSlug = runScriptSync(join(BIN_DIR, "gstack-slug"), ["--get", "REPO_SLUG"], { encoding: "utf-8", timeout: 30000 });
+  if (repoSlug.status !== 0 || !repoSlug.stdout.trim()) throw new Error("repository slug unavailable; evidence bookkeeping skipped");
+  const slug = repoSlug.stdout.trim();
   const branch = bm ? bm[1].trim() : "no-branch";
   const dir = join(home, "projects", slug);
   return { dir, file: join(dir, `${branch}-evidence.jsonl`), logsDir: join(dir, "logs") };
@@ -540,10 +588,14 @@ async function cmdRun(argv: string[]): Promise<number> {
 
   // Stream-tee: forward chunks as they arrive (never buffer — E2E logs are MBs).
   const tail = new OutputTail();
+  const end = new LogEnd();
   let logBytes = 0;
   let truncated = false;
+  let logFailed = false;
   const teeToLog = (chunk: Uint8Array) => {
-    if (!log || truncated) return;
+    if (!log || logFailed) return;
+    end.push(chunk);
+    if (truncated) return;
     try {
       if (logBytes + chunk.byteLength > LOG_MAX_BYTES) {
         const room = LOG_MAX_BYTES - logBytes;
@@ -555,10 +607,26 @@ async function cmdRun(argv: string[]): Promise<number> {
         logBytes += chunk.byteLength;
       }
     } catch {
-      truncated = true; // stop teeing on any write failure; console stream continues
-      try {
-        writeSync(log.fd, Buffer.from("\n\n[gstack-evidence: log ended early (write failure) — output continued on console]\n"));
-      } catch {}
+      logWriteFailed();
+    }
+  };
+  /** Stop writing the log on any write failure; the console stream continues. */
+  const logWriteFailed = () => {
+    logFailed = true;
+    try {
+      if (log) writeSync(log.fd, Buffer.from("\n\n[gstack-evidence: log ended early (write failure) — output continued on console]\n"));
+    } catch {}
+  };
+  /** Swap a cut log's last LOG_TAIL_BYTES for the output's own; a run killed before this keeps the log and marker teeToLog wrote. */
+  const keepEndInLog = () => {
+    if (!log || !truncated || logFailed) return;
+    try {
+      const last = end.bytes();
+      ftruncateSync(log.fd, LOG_MAX_BYTES - LOG_TAIL_BYTES);
+      writeSync(log.fd, Buffer.from(`\n\n[gstack-evidence: log truncated at 2MB — ${end.total - LOG_MAX_BYTES} bytes left out here, the last 256KB follow]\n`));
+      writeSync(log.fd, last);
+    } catch {
+      logWriteFailed();
     }
   };
   const pump = async (stream: ReadableStream<Uint8Array> | undefined, out: NodeJS.WriteStream, origin: "stdout" | "stderr") => {
@@ -601,6 +669,7 @@ async function cmdRun(argv: string[]): Promise<number> {
     }
   } finally {
     if (log) {
+      keepEndInLog();
       try {
         closeSync(log.fd);
       } catch {}
@@ -615,7 +684,8 @@ async function cmdRun(argv: string[]): Promise<number> {
   } catch (e: any) {
     warn(`tests_ran parse failed (${e?.message ?? e}) — recorded as unknown; the command result stands`);
   }
-  record(paths, log?.path, label, commandString, cmdSha, exitCode, started, wtreeBefore, testsRan);
+  const ended = Date.now();
+  record(paths, log?.path, label, commandString, cmdSha, exitCode, started, wtreeBefore, testsRan, ended);
   return exitCode;
 }
 
@@ -629,20 +699,22 @@ function record(
   startedMs: number,
   wtreeBefore: string | undefined,
   testsRan: number | "unknown" = "unknown",
+  endedMs: number = Date.now(),
 ): void {
   if (!paths) return;
   try {
     const { command, redacted } = safeCommandForRecord(commandString);
     const rec: EvidenceRecord = {
-      ts: new Date().toISOString(),
+      ts: new Date(endedMs).toISOString(),
       label,
       command,
       cmd_sha256: cmdSha,
       exit: exitCode,
-      duration_s: Math.round((Date.now() - startedMs) / 100) / 10,
+      duration_s: Math.round((endedMs - startedMs) / 100) / 10,
       tests_ran: testsRan,
     };
     if (redacted) rec.redacted = true;
+    rec.toolchain = currentToolchain();
     const commit = git(["rev-parse", "HEAD"]);
     if (commit) {
       rec.commit = commit;
@@ -954,8 +1026,8 @@ function cmdCarried(argv: string[]): number {
 }
 
 /** check's verdict for one ledger row; `carried` lists a CI row only when it grades FRESH here, so a carry that never reached FRESH leaves no receipt entry. */
-function gradeRecord(latest: EvidenceRecord, o: { maxAgeHours?: number; expectCmd?: string; allowPaths: string[]; wtreeNow: string | undefined }): { verdict: "FRESH" | "STALE" | "ZERO-RUN"; reason: string } {
-  const { maxAgeHours, expectCmd, allowPaths, wtreeNow } = o;
+function gradeRecord(latest: EvidenceRecord, o: { maxAgeHours?: number; expectCmd?: string; allowPaths: string[]; versionOnlyPaths?: string[]; wtreeNow: string | undefined }): { verdict: "FRESH" | "STALE" | "ZERO-RUN"; reason: string } {
+  const { maxAgeHours, expectCmd, allowPaths, versionOnlyPaths = [], wtreeNow } = o;
   const testsRan = typeof latest.tests_ran === "number" || latest.tests_ran === "n/a" ? latest.tests_ran : "unknown";
   const changedDuringRun = Array.isArray(latest.wtree_changed) ? latest.wtree_changed.filter((p): p is string => typeof p === "string" && p !== "" && !/[\u0000-\u001f\u007f]/.test(p)).slice(0, 5) : [];
   let verdict: "FRESH" | "STALE" | "ZERO-RUN" = "FRESH";
@@ -980,6 +1052,16 @@ function gradeRecord(latest: EvidenceRecord, o: { maxAgeHours?: number; expectCm
     verdict = "STALE";
     reason = "command changed (cmd_sha256 mismatch)";
   }
+  // CI rows bind the verified run's identity and tree, and a remote_gate row binds the
+  // cleared remote gate's exact tree (GST-1688); the local Node runtime is not their toolchain.
+  if (verdict === "FRESH" && latest.source !== "ci" && latest.source !== "remote_gate") {
+    const nodeThen = latest.toolchain?.node;
+    const nodeNow = currentToolchain().node;
+    if (!nodeThen || (nodeNow && nodeThen !== nodeNow)) {
+      verdict = "STALE";
+      reason = !nodeThen ? "record has no toolchain binding" : `toolchain changed (node ${nodeThen} -> ${nodeNow})`;
+    }
+  }
   if (verdict === "FRESH") {
     // Content binding: identical working-tree fingerprint, or a diff confined
     // to the allow-list. Any git failure (gc'd tree, not a repo) → STALE —
@@ -1002,7 +1084,13 @@ function gradeRecord(latest: EvidenceRecord, o: { maxAgeHours?: number; expectCm
         reason = "content changed (fingerprint diff unavailable)";
       } else {
         const changed = diff.split("\n").map((s) => s.trim()).filter(Boolean);
-        const outside = changed.filter((f) => !allowPaths.some((a) => f === a || f.startsWith(a.replace(/\/$/, "") + "/")));
+        const versionOnlyOk = (f: string) => {
+          if (!versionOnlyPaths.includes(f)) return false;
+          const before = git(["show", `${latest.wtree}:${f}`]);
+          const after = git(["show", `${wtreeNow}:${f}`]);
+          return before !== undefined && after !== undefined && versionOnlyChange(before, after);
+        };
+        const outside = changed.filter((f) => !allowPaths.some((a) => f === a || f.startsWith(a.replace(/\/$/, "") + "/")) && !versionOnlyOk(f));
         if (changed.length === 0 || outside.length === 0) {
           reason = changed.length ? `diff confined to allow-paths (${changed.length} file(s))` : "";
         } else {
@@ -1023,6 +1111,7 @@ function cmdCheck(argv: string[]): number {
   let all = false;
   let maxAgeHours: number | undefined;
   let allowPaths: string[] = [];
+  let versionOnlyPaths: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--label") wanted.push({ label: ledgerLabel(argv[++i] ?? "") });
@@ -1043,9 +1132,14 @@ function cmdCheck(argv: string[]): number {
       }
     }
     else if (a === "--allow-paths") allowPaths = (argv[++i] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    // A file listed here may differ from the tested content ONLY in its
+    // top-level JSON `version` field (the /ship version bump). A dependency
+    // or script change in the same file invalidates the evidence: there is
+    // no blanket package.json exemption.
+    else if (a === "--allow-version-only") versionOnlyPaths = (argv[++i] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   }
   if (!all && wanted.length === 0) {
-    console.error("usage: gstack-evidence check [--label <L> [--expect-cmd <s>]]... | --all  [--max-age <hrs>] [--allow-paths <csv>]");
+    console.error("usage: gstack-evidence check [--label <L> [--expect-cmd <s>]]... | --all  [--max-age <hrs>] [--allow-paths <csv>] [--allow-version-only <csv>]");
     return 2;
   }
 
@@ -1056,6 +1150,12 @@ function cmdCheck(argv: string[]): number {
     records = [];
   }
 
+  // package.json is a release exemption only for its top-level version.
+  // The upstream --allow-paths spelling must not exempt scripts/dependencies.
+  if (allowPaths.includes("package.json")) {
+    allowPaths = allowPaths.filter(p => p !== "package.json");
+    versionOnlyPaths = [...new Set([...versionOnlyPaths, "package.json"])];
+  }
   const labels = all
     ? [...new Set(records.map((r) => r.label))].map((label) => ({ label, expectCmd: undefined as string | undefined }))
     : wanted;
@@ -1076,7 +1176,7 @@ function cmdCheck(argv: string[]): number {
     const testsRan = typeof latest.tests_ran === "number" || latest.tests_ran === "n/a" ? latest.tests_ran : "unknown";
     const ci = latest.source === "ci" && Array.isArray(latest.runs) ? ` source=ci runs=${latest.runs.filter((s) => /^\d+\/\d+$/.test(s)).join(",")}` : latest.source === "remote_gate" ? " source=remote_gate" : "";
     const detail = `label=${label} exit=${latest.exit} tests_ran=${testsRan}${latest.tests_unit === "files" ? " unit=files" : ""} ts=${latest.ts}${latest.log_path ? ` log=${latest.log_path}` : ""}${ci}`;
-    const { verdict, reason } = gradeRecord(latest, { maxAgeHours, expectCmd, allowPaths, wtreeNow });
+    const { verdict, reason } = gradeRecord(latest, { maxAgeHours, expectCmd, allowPaths, versionOnlyPaths, wtreeNow });
     console.log(`EVIDENCE: ${verdict} ${detail}${reason ? ` reason=${reason}` : ""}`);
     if (verdict !== "FRESH") allFresh = false;
   }
@@ -1169,6 +1269,7 @@ function cmdVerify(argv: string[]): number {
   return v.required_unverified.length ? 1 : 0;
 }
 
+if (import.meta.main) {
 const [, , sub, ...rest] = process.argv;
 try {
   if (sub === "run") {
@@ -1197,4 +1298,5 @@ try {
   // cmdRun; reaching here means bookkeeping blew up outside it.
   warn(`unexpected error: ${e?.message ?? e}`);
   process.exit(1);
+}
 }

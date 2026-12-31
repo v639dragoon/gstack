@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# gstack-snapshot — print a commit that holds the tracked files as they are now.
+#
+# Same content as `git stash create`, for repositories whose own rules refuse every
+# `git stash` command because the stash is shared between worktrees. It touches no
+# branch, no stash and not the real index. New untracked files stay out, as they do
+# there: with them in, `git diff <snapshot>` would show each one as deleted.
+# Always prints a commit, also when nothing changed. Exit 1 with no commit yet.
+set -euo pipefail
+git rev-parse --verify -q HEAD >/dev/null || { echo "gstack-snapshot: no commit here yet" >&2; exit 1; }
+real=$(git rev-parse --git-path index)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/gstack-snapshot.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+if [ -f "$real" ]; then cp "$real" "$tmp/index"; else GIT_INDEX_FILE="$tmp/index" git read-tree HEAD; fi
+export GIT_INDEX_FILE="$tmp/index"
+git add -u -- "$(git rev-parse --show-toplevel)"
+git -c user.name=gstack -c user.email=gstack@localhost commit-tree "$(git write-tree)" -p HEAD -m "gstack snapshot"

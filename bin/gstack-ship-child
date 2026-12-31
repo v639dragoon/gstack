@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -ne 2 ] || [ "$1" != "--brief" ] || [ ! -f "$2" ] || [ ! -r "$2" ]; then
+  echo 'usage: gstack-ship-child --brief <file>' >&2
+  exit 2
+fi
+if [ "${GSTACK_SHIP_CHILD+x}" = x ]; then
+  echo 'gstack-ship-child: already a ship child' >&2
+  exit 2
+fi
+if ! command -v claude >/dev/null 2>&1; then
+  echo 'gstack-ship-child: claude is unavailable' >&2
+  exit 127
+fi
+
+# Pinned, so a changed account default never moves a ship (founder rulings 2026-11-14 and 2026-12-21).
+# Permission mode auto keeps the automatic check on every command: nothing here is allowed in advance.
+model='claude-opus-5-6[1m]'
+
+umask 077
+log=$(mktemp "${TMPDIR:-/tmp}/gstack-ship-child.XXXXXXXX")
+printf 'CHILD_LOG: %s\n' "$log"
+set +e
+{
+  printf '%s\n\n' 'Use /gstack-ship in this worktree with the following brief.'
+  cat -- "$2"
+} | GSTACK_SHIP_CHILD=1 GSTACK_SESSION_KIND=spawned claude -p --model "$model" --permission-mode auto >"$log" 2>&1
+exit "${PIPESTATUS[1]}"
