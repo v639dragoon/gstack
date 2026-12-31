@@ -2341,13 +2341,25 @@ _RX_DELETE_ANY="${_SQL_B}delete${_SQL_G}${_SQL_MOD}${_SQL_LIST}from${_SQL_G}${_S
 _RX_DELETE_BARE="(^|[\"';(${_NL}])[[:space:]]*delete${_SQL_G}${_SQL_MOD}${_SQL_T}[[:blank:]]*(;|\"|'|${_NL}|\$)"
 _RX_EXPLAIN="(^|[\"';(${_NL}]|[\\\\][nrt])[[:space:]]*explain(${_SQL_G}(query${_SQL_G}plan|plan${_SQL_G}for|verbose|extended|format[[:blank:]]*=[[:blank:]]*[a-z_]+))*${_SQL_G}\$"
 if [ -z "$WARN" ] && case "$CMD_SEARCHED_LOWER" in *delete*) true ;; *) false ;; esac; then
-  _rx="$_RX_DELETE"
+  _rx="$_RX_DELETE"; _rx_bare=""
   if [[ $CMD_SEARCHED_LOWER =~ $_RX_SQL_CLIENT ]]; then _rx="$_RX_DELETE_ANY"; fi
-  if [[ $CMD_SEARCHED_LOWER =~ $_RX_SQL_CLI ]]; then _rx="$_rx|$_RX_DELETE_BARE"; fi
+  if [[ $CMD_SEARCHED_LOWER =~ $_RX_SQL_CLI ]]; then _rx_bare="$_RX_DELETE_BARE"; fi
   _rest="$CMD_SEARCHED_LOWER"; _n=0
-  while [[ $_rest =~ $_rx ]]; do
-    _m="${BASH_REMATCH[0]}"; _n=$((_n + 1))
-    _S="${_rest%%"$_m"*}"
+  while :; do
+    # The first match of the two patterns, the longer one when both start there.
+    # Never join them with |: macOS's regexec then reads in front of its own
+    # memory (tre_reset_last_matched_branches), which crashes now and then, and
+    # bash 3.2 hangs in its crash handler, so the hook never answers.
+    _m=""; _S=""
+    for _re in "$_rx" "$_rx_bare"; do
+      [ -n "$_re" ] && [[ $_rest =~ $_re ]] || continue
+      _c="${BASH_REMATCH[0]}"; _p="${_rest%%"$_c"*}"
+      if [ -z "$_m" ] || [ "${#_p}" -lt "${#_S}" ] || { [ "${#_p}" -eq "${#_S}" ] && [ "${#_c}" -gt "${#_m}" ]; }; then
+        _m="$_c"; _S="$_p"
+      fi
+    done
+    [ -n "$_m" ] || break
+    _n=$((_n + 1))
     _rest="${_rest:$((${#_S} + ${#_m}))}"
     _S="$_S${_m%%delete*}"
     [ "${#_S}" -gt 500 ] && _S="x${_S:$((${#_S} - 500))}"
