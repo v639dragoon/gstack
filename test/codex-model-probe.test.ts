@@ -24,7 +24,7 @@
  *                          MODEL_UNUSABLE (editing the pin IS the fix)
  *   - the probed model is the runtime selection (#2914): explicit request,
  *     GSTACK_CODEX_MODEL, config.toml (review_model first for native review),
- *     then gpt-6.2-astra; an invalid choice never falls back to the default
+ *     then gpt-6.3-astra; an invalid choice never falls back to the default
  *   - the cache key also covers the resolved codex binary, its mtime and the
  *     auth mode (#2787), and never stores a credential
  */

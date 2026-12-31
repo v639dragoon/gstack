@@ -96,6 +96,91 @@ model = "gpt-5.6-terra"
     });
     expect(result.model).toBe('gpt');
     expect(result.warnings[0]).toContain("requires the exact ID 'gpt-5.6-sol'");
+    expect(result.warnings[0]).toContain("'gpt-6-sol'");
+  });
+
+  test('exact GPT-6 Sol config resolves without warning', () => {
+    const home = codexHome('model = "gpt-6-sol"\n');
+    expect(resolveCodexGenerationModel({ codexHome: home })).toEqual({
+      model: 'gpt-6-sol',
+      source: path.join(home, 'config.toml'),
+      warnings: [],
+    });
+  });
+
+  test('GPT-6 Sol near-miss warns and other GPT-6 variants remain generic', () => {
+    const nearMiss = resolveCodexGenerationModel({
+      codexHome: codexHome('model = "gpt-6-sol-2026-09-01"\n'),
+    });
+    expect(nearMiss.model).toBe('gpt');
+    expect(nearMiss.warnings).toHaveLength(1);
+    expect(nearMiss.warnings[0]).toContain("'gpt-5.6-sol' or 'gpt-6-sol'");
+
+    const luna = resolveCodexGenerationModel({ codexHome: codexHome('model = "gpt-6-luna"\n') });
+    expect(luna.model).toBe('gpt');
+    expect(luna.warnings).toEqual([]);
+  });
+
+  test('exact GPT-6.1 Sol config resolves without warning', () => {
+    const home = codexHome('model = "gpt-6.1-sol"\n');
+    expect(resolveCodexGenerationModel({ codexHome: home })).toEqual({
+      model: 'gpt-6.1-sol',
+      source: path.join(home, 'config.toml'),
+      warnings: [],
+    });
+  });
+
+  test('GPT-6.1 Sol near-miss warns and other GPT-6.1 variants remain generic', () => {
+    const nearMiss = resolveCodexGenerationModel({
+      codexHome: codexHome('model = "gpt-6.1-sol-2026-09-01"\n'),
+    });
+    expect(nearMiss.model).toBe('gpt');
+    expect(nearMiss.warnings).toHaveLength(1);
+    expect(nearMiss.warnings[0]).toContain("'gpt-6.1-sol'");
+
+    const luna = resolveCodexGenerationModel({ codexHome: codexHome('model = "gpt-6.1-luna"\n') });
+    expect(luna.model).toBe('gpt');
+    expect(luna.warnings).toEqual([]);
+  });
+
+  test('GPT-6.2 generation model selection keeps exact Sol and Astra snapshots distinct', () => {
+    const home = codexHome('model = "gpt-6.2-sol"\n');
+    expect(resolveCodexGenerationModel({ codexHome: home })).toEqual({
+      model: 'gpt-6.2-sol',
+      source: path.join(home, 'config.toml'),
+      warnings: [],
+    });
+    const nearMiss = resolveCodexGenerationModel({
+      codexHome: codexHome('model = "gpt-6.2-sol-2026-11-20"\n'),
+    });
+    expect(nearMiss.model).toBe('gpt');
+    expect(nearMiss.warnings).toHaveLength(1);
+    expect(nearMiss.warnings[0]).toContain("'gpt-6.2-sol'");
+    const astra = resolveCodexGenerationModel({
+      codexHome: codexHome('model = "gpt-6.2-astra-2026-11-20"\n'),
+    });
+    expect(astra.model).toBe('gpt-6-astra');
+    expect(astra.warnings).toEqual([]);
+  });
+
+  test('generation uses GPT-6.3 Astra by default and selects its shared overlay', () => {
+    expect(resolveCodexGenerationModel({ codexHome: codexHome() })).toEqual({
+      model: 'gpt-6-astra',
+      source: 'default (gpt-6.3-astra)',
+      warnings: [],
+    });
+  });
+
+  test('the generation CLI reports GPT-6.3 Astra as its default', () => {
+    const result = spawnSync('bun', ['run', 'scripts/resolve-codex-generation-model.ts'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, CODEX_HOME: codexHome() },
+      timeout: 30_000,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('gpt-6-astra\tdefault (gpt-6.3-astra)\n');
+    expect(result.stderr).toBe('');
   });
 
   test('warnings never carry control characters from config values', () => {

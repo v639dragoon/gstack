@@ -7,11 +7,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { resolveClaudeCommand } from './claude-bin';
 import { runClaudeCode } from './claude-code';
-import { ModelPolicyError, codexNativeModel, resolvePlanReviewModel } from './model-policy';
+import { ModelPolicyError, codexNativeModel, gitRoots, resolvePlanReviewModel } from './model-policy';
 import { DEFAULT_MAX_TOKENS } from './outside-voice-api';
 import { createRunner, familyConflict, modelFamily, sha256, type OutsideRunner, type RunnerId, type RunnerRequest, type RunnerResult } from './outside-voice-runner';
 import { NO_MODEL } from './autoplan-direct';
 import { RunError } from './autoplan-state';
+import { readPolicy } from './review-policy';
 
 /** Under the ten minutes a Claude Code tool call may take, with room to record the result. */
 export const READ_TIMEOUT_MS = 540_000;
@@ -26,11 +27,31 @@ export function checkAuthor(model: string | undefined): void {
   if (model !== undefined && modelFamily(model) === 'unknown') throw new RunError('MODEL_FAMILY_CONFLICT', `--native-model ${JSON.stringify(model)} has no recognized family; name the model that wrote the plan`, 3);
 }
 
+/** The Claude-host policy route for the single Codex plan read. */
+export function autoplanOutsideRoute(cwd: string): { model?: string; effort?: string } {
+  const host = process.env.GSTACK_ACTIVE_HOST;
+  if (host ? host !== 'claude' : !process.env.CLAUDECODE || process.env.CODEX_THREAD_ID) return {};
+  const route = readPolicy(gitRoots(cwd)[0] ?? cwd)?.routing?.models?.['outside-voice']?.autoplan;
+  const model = typeof route === 'string' ? route : route?.model;
+  const effort = route?.effort;
+  if (effort !== undefined && !['low', 'medium', 'high'].includes(effort)) {
+    throw new RunError('POLICY_INVALID', 'routing.models["outside-voice"].autoplan.effort must be low, medium or high', 3);
+  }
+  return { model: typeof model === 'string' && model && model !== 'default' ? model : undefined, effort };
+}
+
 /** `model` is undefined when plan_review_tier=host leaves the choice to the provider's own CLI. */
-function settingsModel(provider: Provider, cwd: string): { model?: string } | { none: string } {
+function settingsModel(provider: Provider, cwd: string): { model?: string; effort?: string } | { none: string } {
   try {
-    const sel = resolvePlanReviewModel({ provider, cwd, ...(provider === 'openai' ? { nativeModel: codexNativeModel({ kind: 'exec', env: process.env }) } : {}) });
-    return sel.requestedModel ? { model: sel.requestedModel } : {};
+    const { model: requestedModel, effort } = provider === 'openai' ? autoplanOutsideRoute(cwd) : {};
+    if (requestedModel && modelFamily(requestedModel) === 'anthropic') {
+      return { none: 'the configured autoplan outside model belongs to the author’s model family' };
+    }
+    const selection = resolvePlanReviewModel({
+      provider, cwd, requestedModel,
+      ...(provider === 'openai' ? { nativeModel: codexNativeModel({ kind: 'exec', env: process.env }) } : {}),
+    });
+    return { ...(selection.requestedModel ? { model: selection.requestedModel } : {}), ...(effort ? { effort } : {}) };
   } catch (e) {
     if (e instanceof ModelPolicyError) return { none: e.problem };
     throw e;
@@ -48,7 +69,7 @@ export function readerHint(author: string | undefined, cwd: string): string {
 }
 
 /** The first reader this machine can start, or why there is none. `asked`: a model or runner the caller named. */
-export function chooseReader(author: string, cwd: string, asked: { model?: string; runner?: RunnerId } = {}): { model?: string; runner: RunnerId; none?: string } {
+export function chooseReader(author: string, cwd: string, asked: { model?: string; runner?: RunnerId } = {}): { model?: string; effort?: string; runner: RunnerId; none?: string } {
   checkAuthor(author);
   if (asked.model) {
     const conflict = familyConflict(asked.model, author);
@@ -61,7 +82,10 @@ export function chooseReader(author: string, cwd: string, asked: { model?: strin
     const runners: RunnerId[] = asked.runner ? [asked.runner] : provider === 'openai' ? ['codex-cli', 'api'] : provider === 'anthropic' ? ['claude-code', 'api'] : ['api'];
     for (const runner of runners) {
       const ready = readerRunner(runner).available({ model: picked.model });
-      if (ready.ok) return { ...(picked.model ? { model: picked.model } : {}), runner };
+      if (ready.ok) {
+        const effort = runner === 'codex-cli' ? picked.effort : undefined;
+        return { ...(picked.model ? { model: picked.model } : {}), ...(effort ? { effort } : {}), runner };
+      }
       why.push(ready.reason);
     }
   }

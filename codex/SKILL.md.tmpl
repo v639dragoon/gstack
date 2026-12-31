@@ -196,6 +196,15 @@ outranks `GSTACK_CODEX_EFFORT`, then `codex_effort`, then the per-mode defaults:
 - Challenge (2B): `high` — adversarial but bounded by diff
 - Consult (2C): `medium` — large context, interactive, needs speed
 
+**xhigh must be RECORDED (Phase 0 effort control; ultra is never selected automatically):** an xhigh run exists only
+through this explicit flag, and the record is part of the contract. Whenever
+`--xhigh` was applied, the review-log/gate-log record MUST include
+`"effort":"xhigh","effort_source":"user-override","effort_reason":"<the
+user's stated reason, or 'user --xhigh flag, no reason given'>"` — an
+unrecorded xhigh run is a bug (`gstack-gate-log` refuses a user-override
+record without a reason). Default-effort calls record
+`"effort_source":"default"` with the per-mode value.
+
 ---
 
 ## Filesystem Boundary
@@ -258,8 +267,7 @@ uses ~23x more tokens than `high` and causes 50+ minute hangs on large context t
 
 **Web search:** All codex commands pass `{{CODEX_WEB_SEARCH_FLAG}}` so `codex exec`
 invocations can look up docs and APIs during review. This is OpenAI's cached index —
-fast, no extra cost. Unlike the legacy `--enable`-based spelling (deprecated by
-codex >=0.144), the `-c` form explicitly overrides any top-level
+fast, no extra cost. The `-c` form explicitly overrides any top-level
 `web_search` setting in `~/.codex/config.toml`.
 
 If the user specifies a model (e.g., `/codex review -m {{NEWEST_MODEL:sol}}` or

@@ -60,7 +60,7 @@ Then add the context block and mode-appropriate instructions:
 
 3. Run ${outsideVoiceFor(ctx).label} with the assembled prompt:
 
-${outsideVoiceInvocation(ctx, { timeoutMs: 300000 })}
+${outsideVoiceInvocation(ctx, { timeoutMs: 300000, reasoningEffort: 'medium', voice: 'second-opinion' })}
 
 **Error handling:** All errors are non-blocking — second opinion is a quality enhancement, not a prerequisite.
 ${outsideVoiceFailurePolicy(ctx, { timeoutMinutes: 5, onTimeout: 'fallback', stderrOnEmpty: false, fallback: 'native', escape: 1 })}

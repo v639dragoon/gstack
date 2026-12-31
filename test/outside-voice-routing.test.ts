@@ -66,6 +66,20 @@ describe('outside-review host and model matrix', () => {
       expect(new Set(providers).size).toBe(1);
     });
 
+    test(`${host.name}: the plan-design outside voice is shipped at its linked path`, () => {
+      const dir = skillDir(host, 'plan-design-review');
+      const skill = readFileSync(join(dir, 'SKILL.md'), 'utf8');
+      const voice = readFileSync(join(dir, 'sections', 'outside-voices.md'), 'utf8');
+      const command = host.name === 'codex' ? 'gstack-claude-code' : 'gstack-codex-probe';
+      if (host.suppressedResolvers?.includes('DESIGN_OUTSIDE_VOICES')) {
+        expect(skill).not.toContain('sections/outside-voices.md');
+        expect(voice).not.toContain(command);
+      } else {
+        expect(skill).toContain('sections/outside-voices.md');
+        expect(voice).toContain(command);
+      }
+    });
+
     test(`${host.name}: generic and explicit second-opinion routing is installed`, () => {
       const router = readUnion(skillDir(host, 'gstack'));
       expect(router).toMatch(/second opinion/i);

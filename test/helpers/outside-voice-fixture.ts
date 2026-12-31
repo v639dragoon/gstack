@@ -10,6 +10,9 @@ export function installOutsideReviewFixture(rendered: string, host: 'claude' | '
   const name = host === 'claude' ? 'review' : 'gstack-review';
   const destination = join(repo, host === 'claude' ? '.claude' : '.agents', 'skills', name);
   mkdirSync(destination, { recursive: true });
+  const owned = fs.realpathSync(repo);
+  const actual = fs.realpathSync(destination);
+  if (!actual.startsWith(owned + path.sep)) throw new Error('Outside-review fixture destination escapes its private root');
   // Runtime paths are the only fixture substitution. Provider selection,
   // prompt, and execution code stay generated verbatim.
   const local = (text: string) => text
